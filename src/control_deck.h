@@ -7,6 +7,7 @@ namespace flux {
 
 struct ControlCallbacks {
     std::function<void(int)> onSelectScene;
+    std::function<void(int)> onSelectLayerScene;
     std::function<void()> onPrevScene;
     std::function<void()> onNextScene;
     std::function<void()> onRandomScene;
@@ -28,9 +29,9 @@ public:
     bool IsVisible() const;
     HWND GetHwnd() const { return hwnd_; }
 
-    void PopulateScenes(const std::vector<std::pair<std::string, std::string>>& scenes, int activeIndex);
+    void PopulateScenes(const std::vector<std::pair<std::string, std::string>>& scenes, int activeIndex, int layerIndex);
     void PopulateMonitors(const std::vector<MonitorInfo>& monitors, int activeIndex);
-    void SyncFromConfig(int activeSceneIdx, int activeMonitorIdx, bool isFullscreen);
+    void SyncFromConfig(int activeSceneIdx, int layerSceneIdx, int activeMonitorIdx, bool isFullscreen);
     void UpdateTelemetry(const RuntimeStats& stats);
 
 private:
@@ -57,6 +58,13 @@ private:
     HWND comboOverlay_ = nullptr;
     HWND sliderSens_ = nullptr;
     HWND lblSensVal_ = nullptr;
+
+    // Plane9-style Dual-Scene Mashup Controls
+    HWND chkMashup_ = nullptr;
+    HWND comboLayerB_ = nullptr;
+    HWND comboBlend_ = nullptr;
+    HWND sliderMix_ = nullptr;
+    HWND lblMixVal_ = nullptr;
 
     HWND chkAutoCycle_ = nullptr;
     HWND chkLock_ = nullptr;

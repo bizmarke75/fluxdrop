@@ -1,9 +1,11 @@
 #pragma once
 
 #include "common.h"
+#include "milk_engine.h"
 #include <d3d11.h>
 #include <dxgi1_5.h>
 #include <wrl/client.h>
+#include <memory>
 
 namespace flux {
 
@@ -12,6 +14,7 @@ using Microsoft::WRL::ComPtr;
 struct SceneGpu {
     SceneMeta meta;
     ComPtr<ID3D11PixelShader> ps;
+    std::shared_ptr<MilkPreset> milkPreset;
     std::string lastError;
     bool valid = false;
 };
@@ -21,26 +24,31 @@ public:
     Renderer();
     ~Renderer();
 
-    bool Initialize(HWND hwnd, int width, int height, const std::wstring& scenesDir);
-    bool InitializeHeadlessForVerify(const std::wstring& scenesDir, std::string& outReport);
+    bool Initialize(HWND hwnd, int width, int height, const std::wstring& rootDir);
+    bool InitializeHeadlessForVerify(const std::wstring& rootDir, std::string& outReport);
     void Shutdown();
 
     void Resize(int width, int height);
     void RenderFrame(float dt, const AudioSnapshot& audio, const AppConfig& cfg, RuntimeStats& outStats);
 
-    // Scene management
+    // Scene management (Native HLSL + Shadertoy .stoy/.glsl + MilkDrop .milk)
     int LoadAllScenes();
     void CheckHotReload(float dt);
     void ForceReloadAll();
 
     int GetSceneCount() const { return (int)scenes_.size(); }
     int GetActiveSceneIndex() const { return activeScene_; }
+    int GetLayerSceneIndex() const { return layerScene_; }
     const SceneGpu* GetScene(int index) const;
 
     void SwitchToScene(int index, float transitionSeconds);
     void NextScene(float transitionSeconds);
     void PrevScene(float transitionSeconds);
     void RandomScene(float transitionSeconds);
+
+    // Plane9-style Dual-Scene Layering (Layer B)
+    void SetLayerScene(int index);
+    void NextLayerScene();
 
     void FlashHud(const std::string& message = "", float seconds = 3.2f);
     std::string GetAdapterName() const { return adapterName_; }
@@ -62,17 +70,20 @@ private:
         float uParams[4];   // x=transitionT, y=transitionMode, z=sharpenStrength, w=oledDeepBlack
         float uOverlay[4];  // x=overlayMode, y=time, z=beat, w=vol
         float uBands[4];    // bass, mid, treb, centroid
+        float uMashup[4];   // x=enabled, y=blendMode, z=mixAmount, w=0
     };
 
     struct alignas(16) HudCB {
-        float uRect[4];     // x, y, w, h in NDC or pixels
-        float uColor[4];    // r, g, b, alpha
+        float uRect[4];
+        float uColor[4];
     };
 
     struct PingPong {
         ComPtr<ID3D11Texture2D> tex[2];
         ComPtr<ID3D11RenderTargetView> rtv[2];
         ComPtr<ID3D11ShaderResourceView> srv[2];
+        int width = 0;
+        int height = 0;
         int current = 0;
 
         void Reset() {
@@ -81,6 +92,7 @@ private:
                 rtv[i].Reset();
                 srv[i].Reset();
             }
+            width = height = 0;
             current = 0;
         }
     };
@@ -88,12 +100,17 @@ private:
     bool CreateDeviceAndSwapChain(HWND hwnd, int width, int height, bool headless);
     bool CreateCoreShadersAndResources();
     bool CreateBackBufferViews();
+    bool InitPingPong(PingPong& pp, int w, int h);
     bool CreateInternalTargets(int inW, int inH);
+    bool EnsureLayerTargets();
     void ClearPingPong(PingPong& pp);
 
-    bool CompileShaderFromMemory(const char* source, const char* entry, const char* target, ComPtr<ID3DBlob>& outBlob, std::string& outErr);
-    bool CompileSceneFile(SceneGpu& scene);
-    void ParseSceneMetadata(const std::wstring& path, SceneMeta& meta);
+    bool CompileShaderFromMemory(const char* source, const char* sourceName, const char* entry,
+                                 const char* target, ID3DInclude* includeHandler,
+                                 ComPtr<ID3DBlob>& outBlob, std::string& outErr);
+    bool CompileSceneEntry(SceneGpu& scene);
+    void ParseHlslMetadata(const std::wstring& path, SceneMeta& meta);
+    void ScanDirectoryFiles(const std::wstring& dir, const std::wstring& ext, std::vector<std::wstring>& outFiles, bool recurseOneLevel);
 
     void UpdateAudioTexture(const AudioSnapshot& audio);
     void UpdateDynamicScale(float dt, const AppConfig& cfg);
@@ -109,6 +126,7 @@ private:
     ComPtr<ID3D11VertexShader> fullscreenVs_;
     ComPtr<ID3D11PixelShader> compositePs_;
     ComPtr<ID3D11PixelShader> hudPs_;
+    ComPtr<ID3D11PixelShader> milkCorePs_;
 
     ComPtr<ID3D11SamplerState> samplerClamp_;
     ComPtr<ID3D11SamplerState> samplerWrap_;
@@ -117,12 +135,12 @@ private:
     ComPtr<ID3D11Buffer> frameCb_;
     ComPtr<ID3D11Buffer> compositeCb_;
     ComPtr<ID3D11Buffer> hudCb_;
+    ComPtr<ID3D11Buffer> milkCb_;
 
     ComPtr<ID3D11Texture2D> audioTex_;
     ComPtr<ID3D11ShaderResourceView> audioSrv_;
 
-    // Tiny CPU-rendered crisp HUD texture (512x64 RGBA8)
-    static constexpr int kHudW = 512;
+    static constexpr int kHudW = 540;
     static constexpr int kHudH = 56;
     ComPtr<ID3D11Texture2D> hudTex_;
     ComPtr<ID3D11ShaderResourceView> hudSrv_;
@@ -130,11 +148,17 @@ private:
 
     PingPong slotA_;
     PingPong slotB_;
+    PingPong slotLayer_; // Lazily allocated half-res buffer for Plane9 Mashup mode
 
+    std::wstring rootDir_;
     std::wstring scenesDir_;
+    std::wstring shadertoyDir_;
+    std::wstring presetsDir_;
+
     std::vector<SceneGpu> scenes_;
     int activeScene_ = 0;
     int nextScene_ = -1;
+    int layerScene_ = 1;
     bool transitioning_ = false;
     float transitionElapsed_ = 0.0f;
     float transitionDuration_ = 2.2f;
@@ -152,16 +176,15 @@ private:
     float beatTime_ = 0.0f;
     float sceneTimeA_ = 0.0f;
     float sceneTimeB_ = 0.0f;
+    float sceneTimeLayer_ = 0.0f;
     float frameIndex_ = 0.0f;
     float hotReloadTimer_ = 0.0f;
 
-    // DRS / Telemetry smoothing
     float emaFrameMs_ = 16.6f;
     int drsSlowFrames_ = 0;
     int drsFastFrames_ = 0;
     float drsCooldown_ = 0.0f;
 
-    // Auto-fading HUD state
     float hudTimer_ = 4.0f;
     std::string hudBanner_;
     std::string adapterName_ = "Direct3D 11 GPU";

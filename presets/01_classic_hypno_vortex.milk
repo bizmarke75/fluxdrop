@@ -1,0 +1,47 @@
+// @name Classic Hypno Vortex
+[preset00]
+fRating=5.000
+fGammaAdj=1.950
+fDecay=0.955
+fVideoEchoZoom=1.040
+fVideoEchoAlpha=0.280
+nVideoEchoOrientation=0
+nWaveMode=0
+fWaveAlpha=1.000
+fWaveScale=1.250
+fWaveParam=0.150
+wave_r=0.550
+wave_g=0.800
+wave_b=1.000
+wave_x=0.500
+wave_y=0.500
+zoom=1.028
+rot=0.022
+cx=0.500
+cy=0.500
+dx=0.000
+dy=0.000
+sx=1.000
+sy=1.000
+warp=0.240
+fWarpAnimSpeed=1.400
+fWarpScale=1.800
+bDarkenCenter=0
+shapecode_0_enabled=1
+shapecode_0_sides=6
+shapecode_0_x=0.500
+shapecode_0_y=0.500
+shapecode_0_rad=0.220
+shapecode_0_r=0.100
+shapecode_0_g=0.850
+shapecode_0_b=1.000
+shapecode_0_a=0.450
+shapecode_0_r2=0.950
+shapecode_0_g2=0.150
+shapecode_0_b2=0.750
+per_frame_1=zoom = 1.018 + 0.032*bass + 0.015*sin(time*0.7);
+per_frame_2=rot = 0.024*sin(time*0.42) + 0.018*(bass_att - 1.0);
+per_frame_3=wave_r = 0.55 + 0.45*sin(time*1.1 + bass);
+per_frame_4=wave_g = 0.55 + 0.45*sin(time*1.3 + 2.1);
+per_frame_5=wave_b = 0.55 + 0.45*sin(time*0.9 + 4.2);
+per_frame_6=warp = 0.18 + 0.35*mid;

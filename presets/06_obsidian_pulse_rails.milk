@@ -1,0 +1,24 @@
+// @name Obsidian Pulse Rails
+[preset00]
+fRating=5.000
+fGammaAdj=1.950
+fDecay=0.935
+fVideoEchoZoom=1.030
+fVideoEchoAlpha=0.380
+nVideoEchoOrientation=2
+nWaveMode=7
+fWaveAlpha=1.150
+fWaveScale=1.250
+wave_r=1.000
+wave_g=0.140
+wave_b=0.240
+zoom=1.030
+rot=0.000
+warp=0.120
+fWarpAnimSpeed=1.250
+fWarpScale=1.700
+per_frame_1=zoom = 1.022 + 0.045*bass + 0.02*beat;
+per_frame_2=rot = 0.012*sin(time*0.48) * bass_att;
+per_frame_3=wave_r = 1.05 + 0.25*beat;
+per_frame_4=wave_g = 0.18 + 0.38*mid;
+per_frame_5=wave_b = 0.22 + 0.55*treb;

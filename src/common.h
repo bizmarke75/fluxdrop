@@ -31,6 +31,21 @@ enum class OverlayMode : int {
     Count = 4
 };
 
+enum class BlendMode : int {
+    Screen = 0,     // Luminous Plane9-style neon combine
+    Additive = 1,   // High-energy glow mashup
+    LumaKey = 2,    // Bright elements of Layer B float over Layer A
+    Difference = 3, // Psychedelic MilkDrop mashup inversion
+    BeatPulse = 4,  // Layer B pulses in dynamically on bass/beat hits
+    Count = 5
+};
+
+enum class SceneKind : int {
+    NativeHlsl = 0,
+    Shadertoy = 1,
+    MilkDrop = 2
+};
+
 struct MonitorInfo {
     HMONITOR handle = nullptr;
     RECT rect = {};
@@ -71,8 +86,9 @@ struct SceneMeta {
     std::wstring path;
     std::string filename;
     std::string name;
-    std::string category; // "FEEDBACK" or "3D"
+    std::string category; // "FEEDBACK", "3D", "SHADERTOY", "MILK"
     std::string accent;   // Visual theme tag
+    SceneKind kind = SceneKind::NativeHlsl;
     float defaultDecay = 0.94f;
     FILETIME lastWriteTime = {};
 };
@@ -89,6 +105,10 @@ struct AppConfig {
     bool showHud = true;
     bool oledDeepBlack = true;
     bool vsync = true;
+    // Plane9-style Dual-Scene Mashup / Layering
+    bool mashupEnabled = false;
+    BlendMode mashupBlend = BlendMode::Screen;
+    float mashupMix = 0.65f;
     int targetMonitorIndex = -1; // -1 = auto prefer 4K / secondary TV
 };
 
@@ -103,6 +123,8 @@ struct RuntimeStats {
     std::string adapterName;
     std::string currentSceneName;
     std::string currentSceneCategory;
+    bool mashupEnabled = false;
+    std::string layerSceneName;
     float bpm = 120.0f;
     float bass = 0.0f;
     float mid = 0.0f;

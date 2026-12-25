@@ -1,0 +1,29 @@
+// @name Cyber Harmonic Rings
+// @category SHADERTOY
+// @accent Shadertoy GLSL Frequency Orbits
+
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = (fragCoord - 0.5 * iResolution.xy) / iResolution.y;
+    float r = length(uv);
+    float a = atan(uv.y, uv.x);
+
+    vec3 col = vec3(0.0);
+    for (int k = 0; k < 6; ++k) {
+        float fk = float(k);
+        float bin = 0.05 + fk * 0.14;
+        float amp = texture(iChannel0, vec2(bin, 0.25)).x;
+        float targetR = 0.11 + fk * 0.11 + amp * 0.085;
+        float arc = sin(a * (3.0 + fk) + iTime * (0.9 + fk * 0.22) * (mod(fk, 2.0) < 0.5 ? 1.0 : -1.0));
+        float seg = smoothstep(-0.35, 0.45, arc);
+        float line = 0.005 / (abs(r - targetR) + 0.003);
+        vec3 c = 0.55 + 0.45 * cos(vec3(0.2, 2.3, 4.1) + fk * 0.75 + iTime * 0.4);
+        col += c * line * seg * (0.45 + amp * 1.25);
+    }
+
+    vec2 fbUV = fragCoord / iResolution.xy;
+    fbUV = (fbUV - 0.5) * 0.988 + 0.5;
+    vec3 prev = texture(iChannel1, fbUV).rgb;
+    col = max(col, prev * 0.78);
+
+    fragColor = vec4(col, 1.0);
+}

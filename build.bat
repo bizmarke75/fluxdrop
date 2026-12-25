@@ -4,9 +4,9 @@ setlocal enabledelayedexpansion
 set "VCVARS="
 for %%P in (
     "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
-    "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"
+    "C:\Program Files (x86)\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"
     "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
-    "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"
+    "C:\Program Files (x86)\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"
 ) do (
     if exist %%P (
         set "VCVARS=%%~P"
@@ -33,6 +33,8 @@ cl.exe /nologo /std:c++20 /O2 /Oi /Ot /GL /arch:AVX2 /fp:fast /EHsc /W3 ^
     src\main.cpp ^
     src\audio_engine.cpp ^
     src\renderer.cpp ^
+    src\milk_engine.cpp ^
+    src\shadertoy_compat.cpp ^
     src\control_deck.cpp ^
     /link /LTCG /SUBSYSTEM:WINDOWS /ENTRY:wWinMainCRTStartup ^
     d3d11.lib dxgi.lib d3dcompiler.lib ole32.lib avrt.lib dwmapi.lib ^

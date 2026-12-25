@@ -82,25 +82,14 @@ void EnumerateMonitors(std::vector<MonitorInfo>& out) {
 }
 
 int ChoosePreferredTvMonitor(const std::vector<MonitorInfo>& mons) {
-    // 1. Prefer any 4K secondary display (e.g., 4K Samsung TV)
-    for (int i = 0; i < (int)mons.size(); ++i) {
-        if (mons[i].is4K && !mons[i].isPrimary) return i;
-    }
-    // 2. Prefer any 4K display
-    for (int i = 0; i < (int)mons.size(); ++i) {
-        if (mons[i].is4K) return i;
-    }
-    // 3. Prefer any secondary external display
-    for (int i = 0; i < (int)mons.size(); ++i) {
-        if (!mons[i].isPrimary) return i;
-    }
+    for (int i = 0; i < (int)mons.size(); ++i) if (mons[i].is4K && !mons[i].isPrimary) return i;
+    for (int i = 0; i < (int)mons.size(); ++i) if (mons[i].is4K) return i;
+    for (int i = 0; i < (int)mons.size(); ++i) if (!mons[i].isPrimary) return i;
     return 0;
 }
 
 int FindPrimaryMonitor(const std::vector<MonitorInfo>& mons) {
-    for (int i = 0; i < (int)mons.size(); ++i) {
-        if (mons[i].isPrimary) return i;
-    }
+    for (int i = 0; i < (int)mons.size(); ++i) if (mons[i].isPrimary) return i;
     return 0;
 }
 
@@ -114,7 +103,10 @@ void SaveConfig(const AppConfig& cfg, const std::wstring& path) {
         << "beatAutoSwitch=" << (cfg.beatAutoSwitch ? 1 : 0) << "\n"
         << "oledDeepBlack=" << (cfg.oledDeepBlack ? 1 : 0) << "\n"
         << "showHud=" << (cfg.showHud ? 1 : 0) << "\n"
-        << "vsync=" << (cfg.vsync ? 1 : 0) << "\n";
+        << "vsync=" << (cfg.vsync ? 1 : 0) << "\n"
+        << "mashupEnabled=" << (cfg.mashupEnabled ? 1 : 0) << "\n"
+        << "mashupBlend=" << (int)cfg.mashupBlend << "\n"
+        << "mashupMix=" << cfg.mashupMix << "\n";
 }
 
 void LoadConfig(AppConfig& cfg, const std::wstring& path) {
@@ -135,8 +127,16 @@ void LoadConfig(AppConfig& cfg, const std::wstring& path) {
             else if (k == "oledDeepBlack") cfg.oledDeepBlack = (std::stoi(v) != 0);
             else if (k == "showHud") cfg.showHud = (std::stoi(v) != 0);
             else if (k == "vsync") cfg.vsync = (std::stoi(v) != 0);
+            else if (k == "mashupEnabled") cfg.mashupEnabled = (std::stoi(v) != 0);
+            else if (k == "mashupBlend") cfg.mashupBlend = static_cast<BlendMode>(std::clamp(std::stoi(v), 0, (int)BlendMode::Count - 1));
+            else if (k == "mashupMix") cfg.mashupMix = std::clamp(std::stof(v), 0.1f, 1.0f);
         } catch (...) {}
     }
+}
+
+void SyncDeckAll(AppState& app) {
+    app.deck.SyncFromConfig(app.renderer.GetActiveSceneIndex(), app.renderer.GetLayerSceneIndex(),
+                            app.activeMonitorIdx, app.isFullscreen);
 }
 
 void ApplyFullscreenState(AppState& app, bool fullscreen, int monitorIdx) {
@@ -148,13 +148,10 @@ void ApplyFullscreenState(AppState& app, bool fullscreen, int monitorIdx) {
     const MonitorInfo& mon = app.monitors[monitorIdx];
 
     if (fullscreen) {
-        if (!app.isFullscreen) {
-            GetWindowRect(app.visHwnd, &app.windowedRect);
-        }
+        if (!app.isFullscreen) GetWindowRect(app.visHwnd, &app.windowedRect);
         SetWindowLongPtrW(app.visHwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
         SetWindowPos(app.visHwnd, HWND_TOP,
-                     mon.rect.left, mon.rect.top,
-                     mon.width, mon.height,
+                     mon.rect.left, mon.rect.top, mon.width, mon.height,
                      SWP_FRAMECHANGED | SWP_SHOWWINDOW);
         app.isFullscreen = true;
         ShowCursor(FALSE);
@@ -173,7 +170,7 @@ void ApplyFullscreenState(AppState& app, bool fullscreen, int monitorIdx) {
     RECT cr{};
     GetClientRect(app.visHwnd, &cr);
     app.renderer.Resize(cr.right - cr.left, cr.bottom - cr.top);
-    app.deck.SyncFromConfig(app.renderer.GetActiveSceneIndex(), app.activeMonitorIdx, app.isFullscreen);
+    SyncDeckAll(app);
 }
 
 void SyncDeckSceneList(AppState& app) {
@@ -182,7 +179,7 @@ void SyncDeckSceneList(AppState& app) {
         const SceneGpu* s = app.renderer.GetScene(i);
         if (s) items.emplace_back(s->meta.name, s->meta.category);
     }
-    app.deck.PopulateScenes(items, app.renderer.GetActiveSceneIndex());
+    app.deck.PopulateScenes(items, app.renderer.GetActiveSceneIndex(), app.renderer.GetLayerSceneIndex());
 }
 
 LRESULT CALLBACK VisWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -191,9 +188,7 @@ LRESULT CALLBACK VisWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
     switch (msg) {
         case WM_SIZE:
-            if (wp != SIZE_MINIMIZED) {
-                app.renderer.Resize(LOWORD(lp), HIWORD(lp));
-            }
+            if (wp != SIZE_MINIMIZED) app.renderer.Resize(LOWORD(lp), HIWORD(lp));
             return 0;
 
         case WM_LBUTTONDBLCLK:
@@ -213,22 +208,43 @@ LRESULT CALLBACK VisWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 case VK_RIGHT:
                     app.renderer.NextScene(app.config.transitionSeconds);
                     app.cycleTimer = 0.0f;
-                    app.deck.SyncFromConfig(app.renderer.GetActiveSceneIndex(), app.activeMonitorIdx, app.isFullscreen);
+                    SyncDeckAll(app);
                     return 0;
                 case VK_LEFT:
                     app.renderer.PrevScene(app.config.transitionSeconds);
                     app.cycleTimer = 0.0f;
-                    app.deck.SyncFromConfig(app.renderer.GetActiveSceneIndex(), app.activeMonitorIdx, app.isFullscreen);
+                    SyncDeckAll(app);
                     return 0;
                 case 'R':
                     app.renderer.RandomScene(app.config.transitionSeconds);
                     app.cycleTimer = 0.0f;
-                    app.deck.SyncFromConfig(app.renderer.GetActiveSceneIndex(), app.activeMonitorIdx, app.isFullscreen);
+                    SyncDeckAll(app);
                     return 0;
+                case 'B':
+                    app.config.mashupEnabled = !app.config.mashupEnabled;
+                    app.renderer.FlashHud(app.config.mashupEnabled ? "MASHUP LAYER B: ON" : "MASHUP LAYER B: OFF", 2.6f);
+                    SyncDeckAll(app);
+                    SaveConfig(app.config, app.iniPath);
+                    return 0;
+                case 'N':
+                    app.config.mashupEnabled = true;
+                    app.renderer.NextLayerScene();
+                    SyncDeckAll(app);
+                    return 0;
+                case 'V': {
+                    int nextB = ((int)app.config.mashupBlend + 1) % (int)BlendMode::Count;
+                    app.config.mashupBlend = static_cast<BlendMode>(nextB);
+                    app.config.mashupEnabled = true;
+                    static const char* kBlendNames[] = { "BLEND: SCREEN", "BLEND: ADDITIVE", "BLEND: LUMA KEY", "BLEND: DIFFERENCE", "BLEND: BEAT PULSE" };
+                    app.renderer.FlashHud(kBlendNames[nextB], 2.5f);
+                    SyncDeckAll(app);
+                    SaveConfig(app.config, app.iniPath);
+                    return 0;
+                }
                 case 'L':
                     app.config.sceneLocked = !app.config.sceneLocked;
                     app.renderer.FlashHud(app.config.sceneLocked ? "SCENE LOCKED" : "AUTO-CYCLE UNLOCKED", 2.5f);
-                    app.deck.SyncFromConfig(app.renderer.GetActiveSceneIndex(), app.activeMonitorIdx, app.isFullscreen);
+                    SyncDeckAll(app);
                     return 0;
                 case 'F':
                     ApplyFullscreenState(app, !app.isFullscreen, app.activeMonitorIdx);
@@ -255,7 +271,7 @@ LRESULT CALLBACK VisWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     app.config.overlayMode = static_cast<OverlayMode>(nextOv);
                     static const char* kOvNames[] = { "4K OVERLAY: OFF", "4K OVERLAY: OSCILLOSCOPE", "4K OVERLAY: SPECTRUM", "4K OVERLAY: REACTOR RING" };
                     app.renderer.FlashHud(kOvNames[nextOv], 2.5f);
-                    app.deck.SyncFromConfig(app.renderer.GetActiveSceneIndex(), app.activeMonitorIdx, app.isFullscreen);
+                    SyncDeckAll(app);
                     SaveConfig(app.config, app.iniPath);
                     return 0;
                 }
@@ -266,53 +282,50 @@ LRESULT CALLBACK VisWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 case '0':
                     app.config.scaleMode = ScaleMode::AutoDRS;
                     app.renderer.FlashHud("RENDER SCALE: AUTO DRS (60 FPS)", 2.5f);
-                    app.deck.SyncFromConfig(app.renderer.GetActiveSceneIndex(), app.activeMonitorIdx, app.isFullscreen);
+                    SyncDeckAll(app);
                     return 0;
                 case '1':
                     app.config.scaleMode = ScaleMode::Scale50;
                     app.renderer.FlashHud("RENDER SCALE: 50% (1080P -> 4K)", 2.5f);
-                    app.deck.SyncFromConfig(app.renderer.GetActiveSceneIndex(), app.activeMonitorIdx, app.isFullscreen);
+                    SyncDeckAll(app);
                     return 0;
                 case '2':
                     app.config.scaleMode = ScaleMode::Scale67;
                     app.renderer.FlashHud("RENDER SCALE: 67% (1440P SWEET SPOT)", 2.5f);
-                    app.deck.SyncFromConfig(app.renderer.GetActiveSceneIndex(), app.activeMonitorIdx, app.isFullscreen);
+                    SyncDeckAll(app);
                     return 0;
                 case '3':
                     app.config.scaleMode = ScaleMode::Scale75;
                     app.renderer.FlashHud("RENDER SCALE: 75% (1620P -> 4K)", 2.5f);
-                    app.deck.SyncFromConfig(app.renderer.GetActiveSceneIndex(), app.activeMonitorIdx, app.isFullscreen);
+                    SyncDeckAll(app);
                     return 0;
                 case '4':
                     app.config.scaleMode = ScaleMode::Scale100;
                     app.renderer.FlashHud("RENDER SCALE: 100% (NATIVE 4K)", 2.5f);
-                    app.deck.SyncFromConfig(app.renderer.GetActiveSceneIndex(), app.activeMonitorIdx, app.isFullscreen);
+                    SyncDeckAll(app);
                     return 0;
                 case VK_OEM_PLUS:
                 case VK_ADD:
                     app.config.sensitivity = std::clamp(app.config.sensitivity + 0.15f, 0.25f, 4.0f);
                     app.audio.SetSensitivity(app.config.sensitivity);
                     app.renderer.FlashHud("SENSITIVITY: " + std::to_string((int)(app.config.sensitivity * 100)) + "%", 2.0f);
-                    app.deck.SyncFromConfig(app.renderer.GetActiveSceneIndex(), app.activeMonitorIdx, app.isFullscreen);
+                    SyncDeckAll(app);
                     return 0;
                 case VK_OEM_MINUS:
                 case VK_SUBTRACT:
                     app.config.sensitivity = std::clamp(app.config.sensitivity - 0.15f, 0.25f, 4.0f);
                     app.audio.SetSensitivity(app.config.sensitivity);
                     app.renderer.FlashHud("SENSITIVITY: " + std::to_string((int)(app.config.sensitivity * 100)) + "%", 2.0f);
-                    app.deck.SyncFromConfig(app.renderer.GetActiveSceneIndex(), app.activeMonitorIdx, app.isFullscreen);
+                    SyncDeckAll(app);
                     return 0;
                 case VK_F5:
                     app.renderer.ForceReloadAll();
                     SyncDeckSceneList(app);
+                    SyncDeckAll(app);
                     return 0;
                 case VK_ESCAPE:
-                    if (app.isFullscreen) {
-                        ApplyFullscreenState(app, false, app.activeMonitorIdx);
-                    } else {
-                        app.running = false;
-                        PostQuitMessage(0);
-                    }
+                    if (app.isFullscreen) ApplyFullscreenState(app, false, app.activeMonitorIdx);
+                    else { app.running = false; PostQuitMessage(0); }
                     return 0;
             }
             break;
@@ -328,7 +341,6 @@ LRESULT CALLBACK VisWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 int RunSelfVerify(const std::wstring& exeDir) {
-    // Attach parent console so CLI runs see full verification output
     if (AttachConsole(ATTACH_PARENT_PROCESS)) {
         FILE* fOut = nullptr;
         freopen_s(&fOut, "CONOUT$", "w", stdout);
@@ -340,23 +352,22 @@ int RunSelfVerify(const std::wstring& exeDir) {
 
     bool allPass = true;
 
-    // 1. Test Audio DSP: 1024-pt FFT frequency accuracy + 120 BPM beat detector
+    // 1. Audio DSP verification
     {
         AudioEngine dsp;
         dsp.SetSensitivity(1.2f);
         AudioSnapshot snap{};
         const float sr = 48000.0f;
-        const int hop = 800; // 60 Hz frames
+        const int hop = 800;
         std::vector<float> buf(hop);
 
         int beatsDetected = 0;
         float peakBass = 0.0f;
         float tGlobal = 0.0f;
-        // Simulate 4 seconds of 120 BPM punchy kick + 440Hz synth
         for (int frame = 0; frame < 240; ++frame) {
             for (int n = 0; n < hop; ++n) {
                 float t = tGlobal + (float)n / sr;
-                float beatMod = std::fmod(t, 0.5f); // 120 BPM = every 0.5s
+                float beatMod = std::fmod(t, 0.5f);
                 float kickEnv = std::exp(-beatMod * 26.0f);
                 float kickFreq = 52.0f + 95.0f * std::exp(-beatMod * 35.0f);
                 float kick = std::sin(kTwoPi * kickFreq * beatMod) * kickEnv * 0.85f;
@@ -376,11 +387,11 @@ int RunSelfVerify(const std::wstring& exeDir) {
         if (!dspOk) allPass = false;
     }
 
-    // 2. Test Direct3D 11 Device + Core Shaders + All 14 HLSL Scenes + GPU Smoke Render
+    // 2. Direct3D 11 + Native HLSL + Shadertoy GLSL + MilkDrop .milk + Plane9 Mashup verification
     {
         Renderer r;
         std::string gpuReport;
-        bool gpuOk = r.InitializeHeadlessForVerify(exeDir + L"\\scenes", gpuReport);
+        bool gpuOk = r.InitializeHeadlessForVerify(exeDir, gpuReport);
         report << gpuReport;
         if (!gpuOk) allPass = false;
     }
@@ -390,7 +401,6 @@ int RunSelfVerify(const std::wstring& exeDir) {
     std::string finalStr = report.str();
     std::cout << finalStr << std::flush;
 
-    // Also write verify_report.txt so non-console invocation can inspect cleanly
     std::ofstream logOut(exeDir + L"\\build\\verify_report.txt");
     if (logOut) logOut << finalStr;
 
@@ -400,7 +410,6 @@ int RunSelfVerify(const std::wstring& exeDir) {
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
-    // Critical for crisp native 3840x2160 on 4K Samsung TV regardless of Windows DPI scaling
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
     std::wstring exeDir = GetExeDirectory();
@@ -408,7 +417,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
         return RunSelfVerify(exeDir);
     }
 
-    // Prevent display sleep / screensaver while visualizing on the 4K TV
     SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
 
     AppState app;
@@ -453,12 +461,11 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
 
     BOOL dark = TRUE;
     DwmSetWindowAttribute(app.visHwnd, 20, &dark, sizeof(dark));
-
     ShowWindow(app.visHwnd, SW_SHOW);
 
     RECT cr{};
     GetClientRect(app.visHwnd, &cr);
-    if (!app.renderer.Initialize(app.visHwnd, cr.right - cr.left, cr.bottom - cr.top, exeDir + L"\\scenes")) {
+    if (!app.renderer.Initialize(app.visHwnd, cr.right - cr.left, cr.bottom - cr.top, exeDir)) {
         MessageBoxW(app.visHwnd, L"Failed to initialize Direct3D 11 renderer.", L"FluxDrop Error", MB_ICONERROR);
         return 1;
     }
@@ -466,30 +473,36 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
     app.audio.SetSensitivity(app.config.sensitivity);
     app.audio.Start();
 
-    // Create Laptop Control Deck
     ControlCallbacks cbs;
     cbs.onSelectScene = [&](int idx) {
         app.renderer.SwitchToScene(idx, app.config.transitionSeconds);
         app.cycleTimer = 0.0f;
     };
+    cbs.onSelectLayerScene = [&](int idx) {
+        app.renderer.SetLayerScene(idx);
+        app.config.mashupEnabled = true;
+        SyncDeckAll(app);
+        SaveConfig(app.config, app.iniPath);
+    };
     cbs.onPrevScene = [&]() {
         app.renderer.PrevScene(app.config.transitionSeconds);
         app.cycleTimer = 0.0f;
-        app.deck.SyncFromConfig(app.renderer.GetActiveSceneIndex(), app.activeMonitorIdx, app.isFullscreen);
+        SyncDeckAll(app);
     };
     cbs.onNextScene = [&]() {
         app.renderer.NextScene(app.config.transitionSeconds);
         app.cycleTimer = 0.0f;
-        app.deck.SyncFromConfig(app.renderer.GetActiveSceneIndex(), app.activeMonitorIdx, app.isFullscreen);
+        SyncDeckAll(app);
     };
     cbs.onRandomScene = [&]() {
         app.renderer.RandomScene(app.config.transitionSeconds);
         app.cycleTimer = 0.0f;
-        app.deck.SyncFromConfig(app.renderer.GetActiveSceneIndex(), app.activeMonitorIdx, app.isFullscreen);
+        SyncDeckAll(app);
     };
     cbs.onReloadShaders = [&]() {
         app.renderer.ForceReloadAll();
         SyncDeckSceneList(app);
+        SyncDeckAll(app);
     };
     cbs.onSelectMonitor = [&](int idx) {
         bool goFull = app.isFullscreen || (idx < (int)app.monitors.size() && app.monitors[idx].is4K);
@@ -507,13 +520,12 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
     SyncDeckSceneList(app);
     app.deck.PopulateMonitors(app.monitors, hasExternalTv ? tvMonIdx : laptopMonIdx);
 
-    // Dual-screen magic: if 4K Samsung TV is connected, launch pure fullscreen on TV + Deck on laptop!
     if (hasExternalTv) {
         ApplyFullscreenState(app, true, tvMonIdx);
         app.deck.Show(true, &app.monitors[laptopMonIdx]);
     } else {
         app.activeMonitorIdx = laptopMonIdx;
-        app.deck.SyncFromConfig(app.renderer.GetActiveSceneIndex(), app.activeMonitorIdx, false);
+        SyncDeckAll(app);
     }
 
     using Clock = std::chrono::steady_clock;
@@ -524,10 +536,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
     MSG msg{};
     while (app.running) {
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
-            if (msg.message == WM_QUIT) {
-                app.running = false;
-                break;
-            }
+            if (msg.message == WM_QUIT) { app.running = false; break; }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -540,14 +549,13 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
 
         app.audio.UpdateFrame(dt, audioSnap);
 
-        // Auto-cycle or beat-triggered scene transitions
         if (!app.config.sceneLocked) {
             if (app.config.autoCycle) {
                 app.cycleTimer += dt;
                 if (app.cycleTimer >= app.config.autoCycleSeconds) {
                     app.cycleTimer = 0.0f;
                     app.renderer.NextScene(app.config.transitionSeconds);
-                    app.deck.SyncFromConfig(app.renderer.GetActiveSceneIndex(), app.activeMonitorIdx, app.isFullscreen);
+                    SyncDeckAll(app);
                 }
             }
             if (app.config.beatAutoSwitch) {
@@ -556,7 +564,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
                     app.beatSwitchCooldown = 0.0f;
                     app.cycleTimer = 0.0f;
                     app.renderer.RandomScene(app.config.transitionSeconds * 0.75f);
-                    app.deck.SyncFromConfig(app.renderer.GetActiveSceneIndex(), app.activeMonitorIdx, app.isFullscreen);
+                    SyncDeckAll(app);
                 }
             }
         }
