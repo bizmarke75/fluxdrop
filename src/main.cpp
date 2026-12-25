@@ -31,6 +31,7 @@ struct AppState {
     float cycleTimer = 0.0f;
     float beatSwitchCooldown = 0.0f;
     float telemetryTimer = 0.0f;
+    uint64_t lastMouseMoveTick = 0;
     bool running = true;
 };
 
@@ -154,7 +155,7 @@ void ApplyFullscreenState(AppState& app, bool fullscreen, int monitorIdx) {
                      mon.rect.left, mon.rect.top, mon.width, mon.height,
                      SWP_FRAMECHANGED | SWP_SHOWWINDOW);
         app.isFullscreen = true;
-        ShowCursor(FALSE);
+        app.lastMouseMoveTick = 0; // Allow fullscreen cursor to auto-hide cleanly
         app.renderer.FlashHud("4K FULLSCREEN: " + WideToUtf8(mon.label), 3.0f);
     } else {
         SetWindowLongPtrW(app.visHwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
@@ -164,7 +165,6 @@ void ApplyFullscreenState(AppState& app, bool fullscreen, int monitorIdx) {
         int y = mon.rect.top + (mon.height - h) / 2;
         SetWindowPos(app.visHwnd, HWND_NOTOPMOST, x, y, w, h, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
         app.isFullscreen = false;
-        ShowCursor(TRUE);
     }
 
     RECT cr{};
@@ -187,6 +187,20 @@ LRESULT CALLBACK VisWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     AppState& app = *gApp;
 
     switch (msg) {
+        case WM_MOUSEMOVE:
+            app.lastMouseMoveTick = GetTickCount64();
+            SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+            return 0;
+
+        case WM_SETCURSOR:
+            if (LOWORD(lp) == HTCLIENT) {
+                bool idleFullscreen = app.isFullscreen && !app.deck.IsVisible() &&
+                                      (GetTickCount64() - app.lastMouseMoveTick > 2000ULL);
+                SetCursor(idleFullscreen ? nullptr : LoadCursorW(nullptr, IDC_ARROW));
+                return TRUE;
+            }
+            break;
+
         case WM_SIZE:
             if (wp != SIZE_MINIMIZED) app.renderer.Resize(LOWORD(lp), HIWORD(lp));
             return 0;
@@ -263,7 +277,8 @@ LRESULT CALLBACK VisWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     bool show = !app.deck.IsVisible();
                     int primaryIdx = FindPrimaryMonitor(app.monitors);
                     const MonitorInfo* mon = (primaryIdx < (int)app.monitors.size()) ? &app.monitors[primaryIdx] : nullptr;
-                    app.deck.Show(show, mon);
+                    bool sameScreenFullscreen = app.isFullscreen && (app.activeMonitorIdx == primaryIdx || app.monitors.size() <= 1);
+                    app.deck.Show(show, mon, sameScreenFullscreen);
                     return 0;
                 }
                 case 'O': {
@@ -575,11 +590,18 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
         if (app.telemetryTimer >= 0.22f) {
             app.telemetryTimer = 0.0f;
             app.deck.UpdateTelemetry(stats);
+            // Smoothly hide cursor over fullscreen TV if mouse stays idle > 2s and Control Deck is closed
+            if (app.isFullscreen && !app.deck.IsVisible() &&
+                (GetTickCount64() - app.lastMouseMoveTick > 2000ULL)) {
+                POINT pt{};
+                if (GetCursorPos(&pt) && WindowFromPoint(pt) == app.visHwnd) {
+                    SetCursor(nullptr);
+                }
+            }
         }
     }
 
     SaveConfig(app.config, app.iniPath);
-    ShowCursor(TRUE);
     app.deck.Destroy();
     app.audio.Stop();
     app.renderer.Shutdown();

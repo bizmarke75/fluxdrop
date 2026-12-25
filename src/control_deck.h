@@ -25,7 +25,7 @@ public:
     bool Create(HINSTANCE hInst, HWND ownerVisHwnd, AppConfig* cfg, ControlCallbacks cbs);
     void Destroy();
 
-    void Show(bool visible, const MonitorInfo* placeOnMonitor = nullptr);
+    void Show(bool visible, const MonitorInfo* placeOnMonitor = nullptr, bool floatOnTop = false);
     bool IsVisible() const;
     HWND GetHwnd() const { return hwnd_; }
 

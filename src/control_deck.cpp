@@ -238,18 +238,29 @@ void ControlDeck::CreateControls() {
     addLabel(L"Keys: Space=Next  B=Mashup  N=LayerB  V=Blend  M=TV  F=Full  O=4K Scope", 14, y, 422, 18);
 }
 
-void ControlDeck::Show(bool visible, const MonitorInfo* placeOnMonitor) {
+void ControlDeck::Show(bool visible, const MonitorInfo* placeOnMonitor, bool floatOnTop) {
     if (!hwnd_) return;
-    if (visible && placeOnMonitor) {
+    if (visible) {
         RECT wr{};
         GetWindowRect(hwnd_, &wr);
         int w = wr.right - wr.left;
         int h = wr.bottom - wr.top;
-        int x = placeOnMonitor->rect.left + ((placeOnMonitor->width - w) / 2);
-        int y = placeOnMonitor->rect.top + ((placeOnMonitor->height - h) / 2);
-        SetWindowPos(hwnd_, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+        HWND zOrder = floatOnTop ? HWND_TOPMOST : HWND_NOTOPMOST;
+        UINT flags = SWP_NOSIZE | SWP_SHOWWINDOW;
+        int x = wr.left, y = wr.top;
+        if (placeOnMonitor) {
+            x = placeOnMonitor->rect.left + ((placeOnMonitor->width - w) / 2);
+            y = placeOnMonitor->rect.top + ((placeOnMonitor->height - h) / 2);
+        } else {
+            flags |= SWP_NOMOVE;
+        }
+        SetWindowPos(hwnd_, zOrder, x, y, 0, 0, flags);
+        ShowWindow(hwnd_, SW_SHOW);
+        SetForegroundWindow(hwnd_);
+    } else {
+        ShowWindow(hwnd_, SW_HIDE);
+        if (ownerHwnd_) SetForegroundWindow(ownerHwnd_);
     }
-    ShowWindow(hwnd_, visible ? SW_SHOW : SW_HIDE);
 }
 
 bool ControlDeck::IsVisible() const {
@@ -494,6 +505,7 @@ LRESULT ControlDeck::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_CLOSE:
             ShowWindow(hwnd_, SW_HIDE);
+            if (ownerHwnd_) SetForegroundWindow(ownerHwnd_);
             return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
