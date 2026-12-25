@@ -35,9 +35,17 @@ public:
     void UpdateTelemetry(const RuntimeStats& stats);
 
 private:
+    struct SceneEntry {
+        int globalIndex = 0;
+        std::string name;
+        std::string nameLower;
+        std::string category;
+    };
+
     static LRESULT CALLBACK WndProcStatic(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     LRESULT WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     void CreateControls();
+    void ApplySceneFilter(int activeSceneIdx, int layerSceneIdx);
 
     HWND hwnd_ = nullptr;
     HWND ownerHwnd_ = nullptr;
@@ -51,6 +59,9 @@ private:
     HBRUSH bgBrush_ = nullptr;
     HBRUSH panelBrush_ = nullptr;
 
+    HWND lblSceneCount_ = nullptr;
+    HWND comboFilter_ = nullptr;
+    HWND editSearch_ = nullptr;
     HWND listScenes_ = nullptr;
     HWND comboMonitor_ = nullptr;
     HWND btnFullscreen_ = nullptr;
@@ -74,6 +85,12 @@ private:
     HWND chkVsync_ = nullptr;
 
     HWND lblTelemetry_ = nullptr;
+
+    std::vector<SceneEntry> allScenes_;
+    std::vector<int> filteredIndices_;
+    std::vector<int> layerComboIndices_;
+    int lastActiveScene_ = 0;
+    int lastLayerScene_ = 1;
     bool updatingUi_ = false;
 };
 

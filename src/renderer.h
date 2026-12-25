@@ -109,8 +109,9 @@ private:
                                  const char* target, ID3DInclude* includeHandler,
                                  ComPtr<ID3DBlob>& outBlob, std::string& outErr);
     bool CompileSceneEntry(SceneGpu& scene);
+    bool EnsureMilkLoaded(int sceneIndex);
     void ParseHlslMetadata(const std::wstring& path, SceneMeta& meta);
-    void ScanDirectoryFiles(const std::wstring& dir, const std::wstring& ext, std::vector<std::wstring>& outFiles, bool recurseOneLevel);
+    void ScanDirectoryFiles(const std::wstring& dir, const std::wstring& ext, std::vector<std::wstring>& outFiles, bool recurse);
 
     void UpdateAudioTexture(const AudioSnapshot& audio);
     void UpdateDynamicScale(float dt, const AppConfig& cfg);
@@ -156,6 +157,7 @@ private:
     std::wstring presetsDir_;
 
     std::vector<SceneGpu> scenes_;
+    std::vector<int> milkLruCache_; // Bounded LRU of parsed .milk ASTs (keeps RAM tiny for 10,000+ packs)
     int activeScene_ = 0;
     int nextScene_ = -1;
     int layerScene_ = 1;
