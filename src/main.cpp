@@ -182,6 +182,44 @@ void SyncDeckSceneList(AppState& app) {
     app.deck.PopulateScenes(items, app.renderer.GetActiveSceneIndex(), app.renderer.GetLayerSceneIndex());
 }
 
+void ShowQuickHelp(AppState& app, HWND parentHwnd) {
+    const wchar_t* kHelpText =
+        L"FLUXDROP  —  4K DIRECTX 11 AUDIO VISUALIZER\n"
+        L"=====================================================\n\n"
+        L"SCENE NAVIGATION\n"
+        L"  Space / Right / Left   Next or previous scene (crossfade)\n"
+        L"  R                      Random scene (respects Control Deck search/filter)\n"
+        L"  L                      Lock / unlock auto-cycling\n"
+        L"  F5                     Reload all .hlsl, .stoy/.glsl, and .milk files\n\n"
+        L"PLANE9 MASHUP (DUAL-SCENE LAYERING)\n"
+        L"  B                      Toggle Layer B Mashup ON / OFF\n"
+        L"  N                      Cycle Layer B scene\n"
+        L"  V                      Cycle Blend Mode (Screen / Additive / Luma Key /\n"
+        L"                         Difference / Beat Pulse)\n\n"
+        L"4K SAMSUNG TV & DISPLAY CONTROLS\n"
+        L"  F / Alt+Enter / DblClk Toggle borderless fullscreen\n"
+        L"  M                      Throw display between Laptop & 4K TV\n"
+        L"  C or Tab               Show / hide Laptop Control Deck\n"
+        L"  O                      Cycle Native-4K Audio Overlay (Off / Scope /\n"
+        L"                         Mirror Spectrum / Beat Reactor Ring)\n"
+        L"  I                      Flash burn-in-safe TV HUD (FPS, scene, BPM)\n"
+        L"  0 / 1 / 2 / 3 / 4      Iris Xe Render Scale: Auto DRS / 50% (1080p) /\n"
+        L"                         67% (1440p) / 75% / 100% (Native 4K)\n"
+        L"  + / -                  Adjust audio sensitivity\n"
+        L"  F1 or H                Show this Help window\n"
+        L"  Esc                    Exit fullscreen (or quit if windowed)\n\n"
+        L"DROP-IN CUSTOM VISUALIZERS (PRESS F5 TO RELOAD)\n"
+        L"  scenes\\*.hlsl            Native DirectX 11 HLSL scenes\n"
+        L"  scenes\\shadertoy\\*.stoy  Shadertoy GLSL audio shaders (.stoy / .glsl)\n"
+        L"  presets\\*.milk           Classic MilkDrop / BeatDrop presets (lazy-loaded)\n";
+
+    app.lastMouseMoveTick = GetTickCount64();
+    SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+    HWND owner = (parentHwnd && IsWindowVisible(parentHwnd)) ? parentHwnd : app.visHwnd;
+    MessageBoxW(owner, kHelpText, L"FluxDrop — Quick Help & Hotkeys (F1)", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
+    app.lastMouseMoveTick = GetTickCount64();
+}
+
 LRESULT CALLBACK VisWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (!gApp) return DefWindowProcW(hwnd, msg, wp, lp);
     AppState& app = *gApp;
@@ -332,6 +370,10 @@ LRESULT CALLBACK VisWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     app.audio.SetSensitivity(app.config.sensitivity);
                     app.renderer.FlashHud("SENSITIVITY: " + std::to_string((int)(app.config.sensitivity * 100)) + "%", 2.0f);
                     SyncDeckAll(app);
+                    return 0;
+                case VK_F1:
+                case 'H':
+                    ShowQuickHelp(app, app.visHwnd);
                     return 0;
                 case VK_F5:
                     app.renderer.ForceReloadAll();
@@ -525,6 +567,9 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
     };
     cbs.onToggleFullscreen = [&]() {
         ApplyFullscreenState(app, !app.isFullscreen, app.activeMonitorIdx);
+    };
+    cbs.onShowHelp = [&]() {
+        ShowQuickHelp(app, app.deck.GetHwnd());
     };
     cbs.onConfigChanged = [&]() {
         app.audio.SetSensitivity(app.config.sensitivity);

@@ -137,6 +137,7 @@ FluxDrop links **exclusively** against built-in Windows system libraries — no 
 | `I` | Flash burn-in-safe TV HUD (FPS, scene, resolution, BPM) |
 | `0` / `1` / `2` / `3` / `4` | Render Scale: `Auto DRS` / `50% (1080p)` / `67% (1440p)` / `75%` / `100% (Native 4K)` |
 | `+` / `-` | Increase / decrease audio sensitivity |
+| `F1` / `H` | Open built-in **Quick Help & Hotkeys** window (also `? Help` button on Deck) |
 | `F5` | Force reload all `.hlsl`, `.stoy`/`.glsl`, and `.milk` files |
 | `Esc` | Exit fullscreen (or quit when windowed) |
 

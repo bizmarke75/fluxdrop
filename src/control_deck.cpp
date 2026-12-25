@@ -19,6 +19,7 @@ enum ControlIds : int {
     ID_BTN_NEXT,
     ID_BTN_RANDOM,
     ID_BTN_RELOAD,
+    ID_BTN_HELP,
     ID_COMBO_MONITOR,
     ID_BTN_FULLSCREEN,
     ID_COMBO_SCALE,
@@ -133,8 +134,9 @@ void ControlDeck::CreateControls() {
     };
 
     int y = 10;
-    addLabel(L"FLUXDROP  //  HLSL + SHADERTOY + MILKDROP + MASHUP", 14, y, 428, 20, fontBold_);
-    y += 24;
+    addLabel(L"FLUXDROP  //  HLSL + SHADERTOY + MILKDROP", 14, y, 338, 20, fontBold_);
+    addBtn(L"? Help (F1)", ID_BTN_HELP, 358, y - 2, 84, 24);
+    y += 26;
 
     lblSceneCount_ = addLabel(L"Scenes & Presets (click to crossfade):", 14, y, 428, 16);
     y += 18;
@@ -593,6 +595,7 @@ LRESULT ControlDeck::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     }
                     break;
                 case ID_BTN_RELOAD: if (cbs_.onReloadShaders) cbs_.onReloadShaders(); break;
+                case ID_BTN_HELP:   if (cbs_.onShowHelp) cbs_.onShowHelp(); break;
                 case ID_BTN_FULLSCREEN: if (cbs_.onToggleFullscreen) cbs_.onToggleFullscreen(); break;
                 case ID_COMBO_MONITOR:
                     if (code == CBN_SELCHANGE) {

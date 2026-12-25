@@ -14,6 +14,7 @@ struct ControlCallbacks {
     std::function<void()> onReloadShaders;
     std::function<void(int)> onSelectMonitor;
     std::function<void()> onToggleFullscreen;
+    std::function<void()> onShowHelp;
     std::function<void()> onConfigChanged;
 };
 
