@@ -1,0 +1,72 @@
+#pragma once
+
+#include "common.h"
+#include <functional>
+
+namespace flux {
+
+struct ControlCallbacks {
+    std::function<void(int)> onSelectScene;
+    std::function<void()> onPrevScene;
+    std::function<void()> onNextScene;
+    std::function<void()> onRandomScene;
+    std::function<void()> onReloadShaders;
+    std::function<void(int)> onSelectMonitor;
+    std::function<void()> onToggleFullscreen;
+    std::function<void()> onConfigChanged;
+};
+
+class ControlDeck {
+public:
+    ControlDeck();
+    ~ControlDeck();
+
+    bool Create(HINSTANCE hInst, HWND ownerVisHwnd, AppConfig* cfg, ControlCallbacks cbs);
+    void Destroy();
+
+    void Show(bool visible, const MonitorInfo* placeOnMonitor = nullptr);
+    bool IsVisible() const;
+    HWND GetHwnd() const { return hwnd_; }
+
+    void PopulateScenes(const std::vector<std::pair<std::string, std::string>>& scenes, int activeIndex);
+    void PopulateMonitors(const std::vector<MonitorInfo>& monitors, int activeIndex);
+    void SyncFromConfig(int activeSceneIdx, int activeMonitorIdx, bool isFullscreen);
+    void UpdateTelemetry(const RuntimeStats& stats);
+
+private:
+    static LRESULT CALLBACK WndProcStatic(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    LRESULT WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    void CreateControls();
+
+    HWND hwnd_ = nullptr;
+    HWND ownerHwnd_ = nullptr;
+    HINSTANCE hInst_ = nullptr;
+    AppConfig* cfg_ = nullptr;
+    ControlCallbacks cbs_;
+
+    HFONT fontUi_ = nullptr;
+    HFONT fontBold_ = nullptr;
+    HFONT fontMono_ = nullptr;
+    HBRUSH bgBrush_ = nullptr;
+    HBRUSH panelBrush_ = nullptr;
+
+    HWND listScenes_ = nullptr;
+    HWND comboMonitor_ = nullptr;
+    HWND btnFullscreen_ = nullptr;
+    HWND comboScale_ = nullptr;
+    HWND comboOverlay_ = nullptr;
+    HWND sliderSens_ = nullptr;
+    HWND lblSensVal_ = nullptr;
+
+    HWND chkAutoCycle_ = nullptr;
+    HWND chkLock_ = nullptr;
+    HWND chkBeatSwitch_ = nullptr;
+    HWND chkOled_ = nullptr;
+    HWND chkHud_ = nullptr;
+    HWND chkVsync_ = nullptr;
+
+    HWND lblTelemetry_ = nullptr;
+    bool updatingUi_ = false;
+};
+
+} // namespace flux

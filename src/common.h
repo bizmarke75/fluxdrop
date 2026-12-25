@@ -1,0 +1,131 @@
+#pragma once
+
+#include <windows.h>
+#include <cstdint>
+#include <string>
+#include <vector>
+#include <array>
+#include <algorithm>
+#include <cmath>
+
+namespace flux {
+
+constexpr int kAudioTexWidth = 512;
+constexpr int kAudioTexHeight = 2; // Row 0: Spectrum (0..1), Row 1: Waveform (-1..1)
+constexpr float kPi = 3.14159265358979323846f;
+constexpr float kTwoPi = 6.28318530717958647692f;
+
+enum class ScaleMode : int {
+    AutoDRS = 0, // Targets locked 60 FPS on Iris Xe (adapts 50%..100%)
+    Scale50 = 1, // 1080p internal on 4K TV
+    Scale67 = 2, // 1440p internal on 4K TV (Sweet spot)
+    Scale75 = 3, // 1620p internal on 4K TV
+    Scale100 = 4 // Native 4K internal
+};
+
+enum class OverlayMode : int {
+    Off = 0,
+    Waveform = 1,
+    MirrorSpectrum = 2,
+    ReactorRing = 3,
+    Count = 4
+};
+
+struct MonitorInfo {
+    HMONITOR handle = nullptr;
+    RECT rect = {};
+    std::wstring name;
+    std::wstring label;
+    int width = 0;
+    int height = 0;
+    int refreshHz = 60;
+    bool isPrimary = false;
+    bool is4K = false;
+};
+
+struct AudioSnapshot {
+    float bass = 0.0f;
+    float mid = 0.0f;
+    float treb = 0.0f;
+    float vol = 0.0f;
+
+    float bassAtt = 1.0f;
+    float midAtt = 1.0f;
+    float trebAtt = 1.0f;
+    float volAtt = 1.0f;
+
+    float beat = 0.0f;         // 0..1 sharp decaying beat pulse
+    float beatPhase = 0.0f;    // 0..1 continuous rhythmic phase
+    float bpm = 120.0f;        // Estimated BPM
+    float centroid = 0.35f;    // Spectral brightness 0..1
+    float energyPeak = 0.0f;   // Peak envelope
+    bool beatTriggered = false; // True on the exact frame of a beat onset
+    bool hasSignal = false;    // True when real audio is playing
+
+    std::array<float, kAudioTexWidth> spectrum{};
+    std::array<float, kAudioTexWidth> waveform{};
+    std::wstring deviceName;
+};
+
+struct SceneMeta {
+    std::wstring path;
+    std::string filename;
+    std::string name;
+    std::string category; // "FEEDBACK" or "3D"
+    std::string accent;   // Visual theme tag
+    float defaultDecay = 0.94f;
+    FILETIME lastWriteTime = {};
+};
+
+struct AppConfig {
+    ScaleMode scaleMode = ScaleMode::AutoDRS;
+    OverlayMode overlayMode = OverlayMode::Waveform;
+    float sensitivity = 1.15f;
+    float transitionSeconds = 2.2f;
+    float autoCycleSeconds = 30.0f;
+    bool autoCycle = true;
+    bool beatAutoSwitch = false;
+    bool sceneLocked = false;
+    bool showHud = true;
+    bool oledDeepBlack = true;
+    bool vsync = true;
+    int targetMonitorIndex = -1; // -1 = auto prefer 4K / secondary TV
+};
+
+struct RuntimeStats {
+    float fps = 60.0f;
+    float frameMs = 16.6f;
+    int outputWidth = 1920;
+    int outputHeight = 1080;
+    int internalWidth = 1280;
+    int internalHeight = 720;
+    float currentScale = 0.67f;
+    std::string adapterName;
+    std::string currentSceneName;
+    std::string currentSceneCategory;
+    float bpm = 120.0f;
+    float bass = 0.0f;
+    float mid = 0.0f;
+    float treb = 0.0f;
+    float beat = 0.0f;
+    bool hasAudioSignal = false;
+    std::wstring audioDeviceName;
+};
+
+inline std::wstring Utf8ToWide(const std::string& s) {
+    if (s.empty()) return L"";
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0);
+    std::wstring out(n, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), out.data(), n);
+    return out;
+}
+
+inline std::string WideToUtf8(const std::wstring& s) {
+    if (s.empty()) return "";
+    int n = WideCharToMultiByte(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0, nullptr, nullptr);
+    std::string out(n, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, s.data(), (int)s.size(), out.data(), n, nullptr, nullptr);
+    return out;
+}
+
+} // namespace flux
