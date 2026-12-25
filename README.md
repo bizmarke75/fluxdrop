@@ -12,7 +12,7 @@
 [![Binary Size](https://img.shields.io/badge/Binary-~660%20KB%20Zero--Deps-00C2FF?style=flat-square)](build.bat)
 [![License](https://img.shields.io/badge/License-MIT-A855F7?style=flat-square)](LICENSE)
 
-[**Project Page (GitHub Pages)**](https://bizmarke75.github.io/fluxdrop/) · [**Architecture Deep Dive**](docs/ARCHITECTURE.md) · [**Shader & Preset Authoring Guide**](docs/SHADERS_AND_PRESETS.md)
+[**Download v1.0.0 ZIP (Win64 · 340 KB)**](https://github.com/bizmarke75/fluxdrop/releases/download/v1.0.0/FluxDrop-v1.0.0-win64.zip) · [**Project Page (GitHub Pages)**](https://bizmarke75.github.io/fluxdrop/) · [**Architecture Deep Dive**](docs/ARCHITECTURE.md) · [**Shader & Preset Guide**](docs/SHADERS_AND_PRESETS.md)
 
 </div>
 
@@ -142,9 +142,14 @@ FluxDrop links **exclusively** against built-in Windows system libraries — no 
 
 ---
 
-## Building & Self-Verification
+## Quick Download or Build from Source
 
-### Prerequisites
+### Option 1: Portable Windows x64 Release (Fastest)
+Download [**FluxDrop-v1.0.0-win64.zip**](https://github.com/bizmarke75/fluxdrop/releases/download/v1.0.0/FluxDrop-v1.0.0-win64.zip) (**~340 KB**, zero external runtime dependencies), extract the `FluxDrop` folder, start your music, and double-click `FluxDrop.exe`.
+
+### Option 2: Build from Source & Self-Verify
+
+#### Prerequisites
 - Windows 10 or Windows 11 (x64) with DirectX 11 GPU
 - Visual Studio 2022 / Build Tools with the **Desktop development with C++** workload and Windows 10/11 SDK
 
