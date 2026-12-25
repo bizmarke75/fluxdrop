@@ -8,8 +8,11 @@ build/
 *.lib
 *.log
 
-# User settings
+# User settings & private preset packs (never pushed to git)
 fluxdrop_settings.ini
+presets/milk packs do not send to gitrepo/
+presets/private/
+presets/local/
 
 # IDE / OS
 .vs/
