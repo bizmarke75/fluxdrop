@@ -2,6 +2,7 @@
 #include "shadertoy_compat.h"
 
 #include <d3dcompiler.h>
+#include <wincodec.h>
 #include <fstream>
 #include <sstream>
 #include <cstring>
@@ -63,12 +64,14 @@ cbuffer cbComposite : register(b0) {
     float4 uBands;    // x=bass, y=mid, z=treb, w=centroid
     float4 uMashup;   // x=enabled, y=blendMode, z=mixAmount, w=0
     float4 uFx;       // x=paletteMode, y=symmetryMode, z=trailCalmness, w=0
+    float4 uBgTex;    // x=mode, y=opacity, z=bassWarp, w=imgAspect
 };
 
 Texture2D tSceneA : register(t0);
 Texture2D tSceneB : register(t1);
 Texture2D tAudio  : register(t2);
 Texture2D tLayer  : register(t3);
+Texture2D tBgTex  : register(t4);
 SamplerState sLinear : register(s0);
 
 struct PSIn {
@@ -226,6 +229,64 @@ float4 main(PSIn i) : SV_TARGET {
     int palMode = (int)(uFx.x + 0.5);
     col = applyPalette(col, palMode);
 
+    // Full-Screen Background Image / Portrait Layer (textures/ — MilkDrop sampler_pic style!)
+    int bgMode = (int)(uBgTex.x + 0.5);
+    if (bgMode > 0 && uBgTex.y > 0.005) {
+        float imgAspect = max(uBgTex.w, 0.1);
+        float2 bp = rawUV - 0.5;
+        // Aspect-correct centered framing (fits portraits cleanly without stretching!)
+        if (aspect > imgAspect) {
+            bp.x *= aspect / imgAspect;
+        } else {
+            bp.y *= imgAspect / aspect;
+        }
+
+        // Optional audio-reactive bass breathing zoom + organic MilkDrop liquid warp
+        float zoom = 1.0;
+        if (uBgTex.z > 0.5) {
+            zoom = 1.0 + uBands.x * 0.038 + uOverlay.z * 0.032;
+            float wt = uOverlay.y * 1.15;
+            float wAmt = 0.0045 + uBands.y * 0.008 + uOverlay.z * 0.007;
+            bp.x += sin(bp.y * 7.5 + wt) * wAmt;
+            bp.y += cos(bp.x * 7.5 - wt * 0.9) * wAmt;
+        }
+        float2 bgUV = bp / zoom + 0.5;
+
+        if (bgUV.x >= 0.0 && bgUV.x <= 1.0 && bgUV.y >= 0.0 && bgUV.y <= 1.0) {
+            // Subtle chromatic beat shimmer on portrait edges
+            float cShift = (uBgTex.z > 0.5) ? (0.0015 + uOverlay.z * 0.0045) : 0.0;
+            float3 bgCol;
+            bgCol.r = tBgTex.SampleLevel(sLinear, saturate(bgUV + float2( cShift, 0.0)), 0).r;
+            bgCol.g = tBgTex.SampleLevel(sLinear, bgUV, 0).g;
+            bgCol.b = tBgTex.SampleLevel(sLinear, saturate(bgUV - float2( cShift, 0.0)), 0).b;
+
+            // Soft vignette fades portrait edges smoothly into deep black on 4K TV
+            float2 edge = abs(bgUV - 0.5) * 2.0;
+            float vig = smoothstep(1.02, 0.72, max(edge.x, edge.y));
+            bgCol *= vig;
+            if (palMode > 0) bgCol = lerp(bgCol, applyPalette(bgCol, palMode), 0.55);
+
+            float op = uBgTex.y;
+            float sceneLuma = dot(col, float3(0.299, 0.587, 0.114));
+
+            if (bgMode == 1) {
+                // Behind Scene: portrait glows cleanly behind dark areas while neon visuals shine on top
+                float behindMask = saturate(1.0 - sceneLuma * 0.95);
+                col = col + bgCol * op * (0.28 + 0.72 * behindMask) * (0.88 + uOverlay.z * 0.25);
+            } else if (bgMode == 2) {
+                // MilkDrop Warp Blend (Screen): portrait glows through swirling liquid trails!
+                float3 bgLit = bgCol * op * (0.85 + uBands.x * 0.35 + uOverlay.z * 0.30);
+                float3 aN = saturate(col * 0.72);
+                float3 bN = saturate(bgLit * 0.72);
+                col = (1.0 - (1.0 - aN) * (1.0 - bN)) / 0.72;
+            } else {
+                // Ghost OLED: moody low-key portrait breathing softly in deep blacks
+                float3 ghost = pow(max(bgCol, 0.0), float3(1.35, 1.35, 1.35)) * op * (0.65 + uBands.x * 0.45);
+                col = max(col, ghost) + ghost * 0.22;
+            }
+        }
+    }
+
     // ACES filmic tone map + OLED/QLED deep black floor
     col = acesToneMap(col * 1.10);
     if (uParams.w > 0.5) {
@@ -351,6 +412,7 @@ bool Renderer::Initialize(HWND hwnd, int width, int height, const std::wstring& 
     shadertoyDir_ = rootDir + L"\\scenes\\shadertoy";
     presetsDir_ = rootDir + L"\\presets";
     spritesDir_ = rootDir + L"\\sprites";
+    texturesDir_ = rootDir + L"\\textures";
     outWidth_ = (std::max)(320, width);
     outHeight_ = (std::max)(240, height);
     headless_ = false;
@@ -360,6 +422,7 @@ bool Renderer::Initialize(HWND hwnd, int width, int height, const std::wstring& 
     if (!CreateCoreShadersAndResources()) return false;
 
     sprites_.Initialize(device_.Get(), spritesDir_);
+    ReloadBgTextures();
 
     currentScale_ = (outWidth_ >= 2560) ? 0.67f : 1.0f;
     int iw = (std::max)(320, (int)(outWidth_ * currentScale_));
@@ -377,6 +440,7 @@ bool Renderer::InitializeHeadlessForVerify(const std::wstring& rootDir, std::str
     shadertoyDir_ = rootDir + L"\\scenes\\shadertoy";
     presetsDir_ = rootDir + L"\\presets";
     spritesDir_ = rootDir + L"\\sprites";
+    texturesDir_ = rootDir + L"\\textures";
     outWidth_ = 1920;
     outHeight_ = 1080;
     headless_ = true;
@@ -396,7 +460,9 @@ bool Renderer::InitializeHeadlessForVerify(const std::wstring& rootDir, std::str
         outReport = rep.str() + "FAIL: SpriteEngine initialization failed.\n";
         return false;
     }
-    rep << "Core Shaders + MilkDrop 3 Live FX + SpriteEngine: PASS (" << sprites_.GetStyleCount() << " sprite styles)\n";
+    int bgCount = ReloadBgTextures();
+    rep << "Core Shaders + MilkDrop 3 Live FX + SpriteEngine + BgTextures: PASS ("
+        << sprites_.GetStyleCount() << " sprites, " << bgCount << " textures)\n";
 
     if (!CreateInternalTargets(1280, 720) || !EnsureLayerTargets()) {
         outReport = rep.str() + "FAIL: Could not create 16-bit HDR feedback/layer targets.\n";
@@ -487,6 +553,8 @@ bool Renderer::InitializeHeadlessForVerify(const std::wstring& rootDir, std::str
 void Renderer::Shutdown() {
     if (ctx_) ctx_->ClearState();
     sprites_.Shutdown();
+    bgTextures_.clear();
+    fallbackBlackSrv_.Reset();
     scenes_.clear();
     slotLayer_.Reset();
     slotA_.Reset();
@@ -721,6 +789,18 @@ bool Renderer::CreateCoreShadersAndResources() {
     htd.Usage = D3D11_USAGE_DYNAMIC; htd.BindFlags = D3D11_BIND_SHADER_RESOURCE; htd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     if (FAILED(device_->CreateTexture2D(&htd, nullptr, &hudTex_))) return false;
     if (FAILED(device_->CreateShaderResourceView(hudTex_.Get(), nullptr, &hudSrv_))) return false;
+
+    // 1x1 fallback black texture for Background Portrait slot when empty
+    uint32_t blackPx = 0xFF000000;
+    D3D11_TEXTURE2D_DESC btd{};
+    btd.Width = 1; btd.Height = 1; btd.MipLevels = 1; btd.ArraySize = 1;
+    btd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; btd.SampleDesc.Count = 1;
+    btd.Usage = D3D11_USAGE_IMMUTABLE; btd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA bInit{ &blackPx, 4, 0 };
+    ComPtr<ID3D11Texture2D> blkTex;
+    if (SUCCEEDED(device_->CreateTexture2D(&btd, &bInit, &blkTex))) {
+        device_->CreateShaderResourceView(blkTex.Get(), nullptr, &fallbackBlackSrv_);
+    }
 
     return true;
 }
@@ -976,11 +1056,92 @@ void Renderer::ForceReloadAll() {
     int prevLayer = layerScene_;
     LoadAllScenes();
     sprites_.ReloadCustomSprites();
+    ReloadBgTextures();
     if (!scenes_.empty()) {
         activeScene_ = std::clamp(prevActive, 0, (int)scenes_.size() - 1);
         layerScene_ = std::clamp(prevLayer, 0, (int)scenes_.size() - 1);
     }
-    FlashHud("RELOADED " + std::to_string(scenes_.size()) + " SCENES & SPRITES", 2.8f);
+    FlashHud("RELOADED " + std::to_string(scenes_.size()) + " SCENES, SPRITES & TEXTURES", 2.8f);
+}
+
+bool Renderer::LoadBgImageWic(const std::wstring& path, BgTextureEntry& outEntry) {
+    if (!device_) return false;
+    HRESULT hrCom = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+
+    ComPtr<IWICImagingFactory> factory;
+    HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
+    if (FAILED(hr)) { if (SUCCEEDED(hrCom)) CoUninitialize(); return false; }
+
+    ComPtr<IWICBitmapDecoder> decoder;
+    hr = factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder);
+    if (FAILED(hr)) { if (SUCCEEDED(hrCom)) CoUninitialize(); return false; }
+
+    ComPtr<IWICBitmapFrameDecode> frame;
+    hr = decoder->GetFrame(0, &frame);
+    if (FAILED(hr)) { if (SUCCEEDED(hrCom)) CoUninitialize(); return false; }
+
+    UINT w = 0, h = 0;
+    frame->GetSize(&w, &h);
+    if (w == 0 || h == 0 || w > 8192 || h > 8192) { if (SUCCEEDED(hrCom)) CoUninitialize(); return false; }
+
+    ComPtr<IWICFormatConverter> converter;
+    hr = factory->CreateFormatConverter(&converter);
+    if (SUCCEEDED(hr)) {
+        hr = converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone,
+                                   nullptr, 0.0, WICBitmapPaletteTypeCustom);
+    }
+    if (FAILED(hr)) { if (SUCCEEDED(hrCom)) CoUninitialize(); return false; }
+
+    std::vector<uint8_t> pixels(w * h * 4);
+    hr = converter->CopyPixels(nullptr, w * 4, (UINT)pixels.size(), pixels.data());
+    if (SUCCEEDED(hrCom)) CoUninitialize();
+    if (FAILED(hr)) return false;
+
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = w; td.Height = h; td.MipLevels = 1; td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM; td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_IMMUTABLE; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA init{ pixels.data(), w * 4, 0 };
+
+    if (FAILED(device_->CreateTexture2D(&td, &init, &outEntry.tex))) return false;
+    if (FAILED(device_->CreateShaderResourceView(outEntry.tex.Get(), nullptr, &outEntry.srv))) return false;
+
+    outEntry.path = path;
+    outEntry.width = (int)w;
+    outEntry.height = (int)h;
+    size_t slash = path.find_last_of(L"\\/");
+    std::wstring fn = (slash != std::wstring::npos) ? path.substr(slash + 1) : path;
+    outEntry.name = WideToUtf8(fn);
+    size_t dot = outEntry.name.rfind('.');
+    if (dot != std::string::npos) outEntry.name = outEntry.name.substr(0, dot);
+    return true;
+}
+
+int Renderer::ReloadBgTextures() {
+    bgTextures_.clear();
+    if (texturesDir_.empty()) return 0;
+
+    static const wchar_t* kExts[] = { L"\\*.png", L"\\*.jpg", L"\\*.jpeg", L"\\*.bmp" };
+    for (const wchar_t* pat : kExts) {
+        WIN32_FIND_DATAW ffd{};
+        HANDLE hFind = FindFirstFileW((texturesDir_ + pat).c_str(), &ffd);
+        if (hFind == INVALID_HANDLE_VALUE) continue;
+        do {
+            if (!(ffd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+                BgTextureEntry entry;
+                if (LoadBgImageWic(texturesDir_ + L"\\" + ffd.cFileName, entry)) {
+                    bgTextures_.push_back(std::move(entry));
+                }
+            }
+        } while (FindNextFileW(hFind, &ffd));
+        FindClose(hFind);
+    }
+    return (int)bgTextures_.size();
+}
+
+std::string Renderer::GetBgTexName(int idx) const {
+    if (idx < 0 || idx >= (int)bgTextures_.size()) return "(No images in textures\\)";
+    return bgTextures_[idx].name;
 }
 
 const SceneGpu* Renderer::GetScene(int index) const {
@@ -1179,6 +1340,7 @@ void Renderer::BuildHelpOverlayTexture() {
     drawRow(lx, ly, "Y",          "SYMMETRY: MIRROR / QUAD / KALEIDO");
     drawRow(lx, ly, "U",          "1-CLICK RANDOM DOUBLE MASHUP");
     drawRow(lx, ly, "B / N / V",  "LAYER B ON-OFF / NEXT / BLEND");
+    drawRow(lx, ly, "G / W",      "BG PORTRAIT MODE / NEXT IMAGE");
     drawRow(lx, ly, "T",          "FLASH NOW-PLAYING TRACK TOAST");
 
     // Right Column
@@ -1199,10 +1361,11 @@ void Renderer::BuildHelpOverlayTexture() {
     drawRow(rx, ry, "SCENES\\",   "NATIVE DX11 HLSL (.HLSL)");
     drawRow(rx, ry, "SHADERTOY\\", "GLSL SHADERS (.STOY / .GLSL)");
     drawRow(rx, ry, "PRESETS\\",  "MILKDROP (.MILK & .MILK2)");
-    drawRow(rx, ry, "SPRITES\\",  "CUSTOM PORTRAITS / LOGOS (.PNG/.JPG)");
+    drawRow(rx, ry, "SPRITES\\",  "FLOATING LOGOS / SPRITES (.PNG)");
+    drawRow(rx, ry, "TEXTURES\\", "BG PORTRAITS / FACES (.JPG/.PNG)");
 
     // Footer tip
-    drawStr("TIP: DROP ANY PORTRAIT OR LOGO PNG/JPG INTO SPRITES\\ AND PRESS K + J FOR MILKDROP 3 TRAILS!", 18, kHelpH - 18, 1, cMuted);
+    drawStr("TIP: DROP ANY PORTRAIT/FACE INTO TEXTURES\\ + PRESS F5, THEN G & W FOR BASS-WARPED BG LAYER!", 18, kHelpH - 18, 1, cMuted);
 
     D3D11_TEXTURE2D_DESC td{};
     td.Width = kHelpW; td.Height = kHelpH; td.MipLevels = 1; td.ArraySize = 1;
@@ -1608,15 +1771,21 @@ void Renderer::RenderFrame(float dt, const AudioSnapshot& audio, const AppConfig
         }
     }
 
-    // Pass 2: Native 4K Composite + Mashup + MilkDrop 3 Live Symmetry/Palette + CAS + ACES + 4K Overlays
-    ID3D11ShaderResourceView* nullSrvs[4] = { nullptr, nullptr, nullptr, nullptr };
-    ctx_->PSSetShaderResources(0, 4, nullSrvs);
+    // Pass 2: Native 4K Composite + Mashup + MilkDrop 3 Live Symmetry/Palette + BgPortrait + CAS + ACES + 4K Overlays
+    ID3D11ShaderResourceView* nullSrvs[5] = { nullptr, nullptr, nullptr, nullptr, nullptr };
+    ctx_->PSSetShaderResources(0, 5, nullSrvs);
 
     ID3D11RenderTargetView* bbRtv = backBufferRtv_.Get();
     ctx_->OMSetRenderTargets(1, &bbRtv, nullptr);
 
     D3D11_VIEWPORT outVp{ 0.0f, 0.0f, (float)outWidth_, (float)outHeight_, 0.0f, 1.0f };
     ctx_->RSSetViewports(1, &outVp);
+
+    bool hasActiveBg = (cfg.bgTexMode != BgTexMode::Off && !bgTextures_.empty());
+    int bgIdx = hasActiveBg ? std::clamp(cfg.bgTexIndex, 0, (int)bgTextures_.size() - 1) : -1;
+    float bgAspect = (bgIdx >= 0 && bgTextures_[bgIdx].height > 0)
+        ? ((float)bgTextures_[bgIdx].width / (float)bgTextures_[bgIdx].height)
+        : 1.0f;
 
     D3D11_MAPPED_SUBRESOURCE mapped{};
     if (SUCCEEDED(ctx_->Map(compositeCb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
@@ -1649,6 +1818,11 @@ void Renderer::RenderFrame(float dt, const AudioSnapshot& audio, const AppConfig
         cb->uFx[1] = (float)(int)cfg.symmetryMode;
         cb->uFx[2] = std::clamp(cfg.trailCalmness, 0.6f, 1.0f);
         cb->uFx[3] = 0.0f;
+
+        cb->uBgTex[0] = hasActiveBg ? (float)(int)cfg.bgTexMode : 0.0f;
+        cb->uBgTex[1] = std::clamp(cfg.bgTexOpacity, 0.0f, 1.0f);
+        cb->uBgTex[2] = cfg.bgTexBassWarp ? 1.0f : 0.0f;
+        cb->uBgTex[3] = bgAspect;
         ctx_->Unmap(compositeCb_.Get(), 0);
     }
 
@@ -1657,13 +1831,14 @@ void Renderer::RenderFrame(float dt, const AudioSnapshot& audio, const AppConfig
     ID3D11Buffer* cbs[1] = { compositeCb_.Get() };
     ctx_->PSSetConstantBuffers(0, 1, cbs);
 
-    ID3D11ShaderResourceView* compSrvs[4] = {
+    ID3D11ShaderResourceView* compSrvs[5] = {
         slotA_.srv[slotA_.current].Get(),
         slotB_.srv[slotB_.current].Get(),
         audioSrv_.Get(),
-        mashupActive ? slotLayer_.srv[slotLayer_.current].Get() : slotA_.srv[slotA_.current].Get()
+        mashupActive ? slotLayer_.srv[slotLayer_.current].Get() : slotA_.srv[slotA_.current].Get(),
+        (bgIdx >= 0) ? bgTextures_[bgIdx].srv.Get() : fallbackBlackSrv_.Get()
     };
-    ctx_->PSSetShaderResources(0, 4, compSrvs);
+    ctx_->PSSetShaderResources(0, 5, compSrvs);
     ID3D11SamplerState* samps[1] = { samplerClamp_.Get() };
     ctx_->PSSetSamplers(0, 1, samps);
     ctx_->Draw(3, 0);

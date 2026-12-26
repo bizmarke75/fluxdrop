@@ -59,6 +59,11 @@ public:
     std::string GetSpriteStyleName(int idx) const { return sprites_.GetStyleName(idx); }
     void TriggerSpriteBurst(int styleIndex, const AudioSnapshot& audio) { sprites_.TriggerBurst(styleIndex, audio); }
 
+    // Full-Screen Background Image / Portrait Layer (textures/)
+    int ReloadBgTextures();
+    int GetBgTexCount() const { return (int)bgTextures_.size(); }
+    std::string GetBgTexName(int idx) const;
+
     void FlashHud(const std::string& message = "", float seconds = 3.2f);
     void ToggleHelpOverlay();
     void SetHelpOverlayVisible(bool visible);
@@ -84,6 +89,16 @@ private:
         float uBands[4];    // bass, mid, treb, centroid
         float uMashup[4];   // x=enabled, y=blendMode, z=mixAmount, w=0
         float uFx[4];       // x=paletteMode, y=symmetryMode, z=trailCalmness, w=0
+        float uBgTex[4];    // x=mode, y=opacity, z=bassWarp(0/1), w=imgAspect
+    };
+
+    struct BgTextureEntry {
+        std::wstring path;
+        std::string name;
+        ComPtr<ID3D11Texture2D> tex;
+        ComPtr<ID3D11ShaderResourceView> srv;
+        int width = 1;
+        int height = 1;
     };
 
     struct alignas(16) HudCB {
@@ -134,6 +149,7 @@ private:
     void DrawHudTextToBuffer(const std::string& line1, const std::string& line2, float bass, float mid, float treb, float beat);
     void BuildHelpOverlayTexture();
     void RenderHelpOverlay();
+    bool LoadBgImageWic(const std::wstring& path, BgTextureEntry& outEntry);
 
     ComPtr<ID3D11Device> device_;
     ComPtr<ID3D11DeviceContext> ctx_;
@@ -176,12 +192,15 @@ private:
     PingPong slotLayer_;
 
     SpriteEngine sprites_;
+    std::vector<BgTextureEntry> bgTextures_;
+    ComPtr<ID3D11ShaderResourceView> fallbackBlackSrv_;
 
     std::wstring rootDir_;
     std::wstring scenesDir_;
     std::wstring shadertoyDir_;
     std::wstring presetsDir_;
     std::wstring spritesDir_;
+    std::wstring texturesDir_;
 
     std::vector<SceneGpu> scenes_;
     std::vector<int> milkLruCache_;

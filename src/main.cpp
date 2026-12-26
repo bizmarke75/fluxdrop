@@ -114,7 +114,11 @@ void SaveConfig(const AppConfig& cfg, const std::wstring& path) {
         << "paletteMode=" << (int)cfg.paletteMode << "\n"
         << "symmetryMode=" << (int)cfg.symmetryMode << "\n"
         << "spriteMode=" << (int)cfg.spriteMode << "\n"
-        << "spriteStyle=" << cfg.spriteStyle << "\n";
+        << "spriteStyle=" << cfg.spriteStyle << "\n"
+        << "bgTexMode=" << (int)cfg.bgTexMode << "\n"
+        << "bgTexIndex=" << cfg.bgTexIndex << "\n"
+        << "bgTexOpacity=" << cfg.bgTexOpacity << "\n"
+        << "bgTexBassWarp=" << (cfg.bgTexBassWarp ? 1 : 0) << "\n";
 }
 
 void LoadConfig(AppConfig& cfg, const std::wstring& path) {
@@ -144,6 +148,10 @@ void LoadConfig(AppConfig& cfg, const std::wstring& path) {
             else if (k == "symmetryMode") cfg.symmetryMode = static_cast<SymmetryMode>(std::clamp(std::stoi(v), 0, (int)SymmetryMode::Count - 1));
             else if (k == "spriteMode") cfg.spriteMode = static_cast<SpriteMode>(std::clamp(std::stoi(v), 0, (int)SpriteMode::Count - 1));
             else if (k == "spriteStyle") cfg.spriteStyle = (std::max)(0, std::stoi(v));
+            else if (k == "bgTexMode") cfg.bgTexMode = static_cast<BgTexMode>(std::clamp(std::stoi(v), 0, (int)BgTexMode::Count - 1));
+            else if (k == "bgTexIndex") cfg.bgTexIndex = (std::max)(0, std::stoi(v));
+            else if (k == "bgTexOpacity") cfg.bgTexOpacity = std::clamp(std::stof(v), 0.10f, 1.0f);
+            else if (k == "bgTexBassWarp") cfg.bgTexBassWarp = (std::stoi(v) != 0);
         } catch (...) {}
     }
 }
@@ -159,6 +167,14 @@ void SyncDeckSpriteList(AppState& app) {
     for (int i = 0; i < count; ++i) names.push_back(app.renderer.GetSpriteStyleName(i));
     app.config.spriteStyle = std::clamp(app.config.spriteStyle, 0, (std::max)(0, count - 1));
     app.deck.PopulateSpriteStyles(names, app.config.spriteStyle);
+}
+
+void SyncDeckBgTexList(AppState& app) {
+    std::vector<std::string> names;
+    int count = app.renderer.GetBgTexCount();
+    for (int i = 0; i < count; ++i) names.push_back(app.renderer.GetBgTexName(i));
+    app.config.bgTexIndex = (count > 0) ? std::clamp(app.config.bgTexIndex, 0, count - 1) : 0;
+    app.deck.PopulateBgTextures(names, app.config.bgTexIndex);
 }
 
 void ApplyFullscreenState(AppState& app, bool fullscreen, int monitorIdx) {
@@ -309,6 +325,32 @@ LRESULT CALLBACK VisWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     app.renderer.FlashHud(trk.empty() ? "NOW PLAYING: SYSTEM AUDIO" : ("NOW: " + trk), 4.0f);
                     return 0;
                 }
+                case 'G': {
+                    int nextBg = ((int)app.config.bgTexMode + 1) % (int)BgTexMode::Count;
+                    app.config.bgTexMode = static_cast<BgTexMode>(nextBg);
+                    static const char* kBgNames[] = { "BG PORTRAIT: OFF", "BG PORTRAIT: BEHIND SCENE", "BG PORTRAIT: MILKDROP WARP", "BG PORTRAIT: GHOST OLED" };
+                    if (nextBg > 0 && app.renderer.GetBgTexCount() == 0) {
+                        app.renderer.FlashHud("DROP .JPG/.PNG IN TEXTURES\\ + F5", 3.5f);
+                    } else {
+                        app.renderer.FlashHud(kBgNames[nextBg], 2.8f);
+                    }
+                    SyncDeckAll(app);
+                    SaveConfig(app.config, app.iniPath);
+                    return 0;
+                }
+                case 'W': {
+                    int nTex = app.renderer.GetBgTexCount();
+                    if (nTex <= 0) {
+                        app.renderer.FlashHud("NO IMAGES IN TEXTURES\\ (DROP + F5)", 3.2f);
+                    } else {
+                        app.config.bgTexIndex = (app.config.bgTexIndex + 1) % nTex;
+                        if (app.config.bgTexMode == BgTexMode::Off) app.config.bgTexMode = BgTexMode::MilkWarpScreen;
+                        app.renderer.FlashHud("BG IMAGE: " + app.renderer.GetBgTexName(app.config.bgTexIndex), 2.8f);
+                        SyncDeckAll(app);
+                        SaveConfig(app.config, app.iniPath);
+                    }
+                    return 0;
+                }
                 case 'B':
                     app.config.mashupEnabled = !app.config.mashupEnabled;
                     app.renderer.FlashHud(app.config.mashupEnabled ? "MASHUP LAYER B: ON" : "MASHUP LAYER B: OFF", 2.6f);
@@ -416,6 +458,7 @@ LRESULT CALLBACK VisWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     app.renderer.ForceReloadAll();
                     SyncDeckSceneList(app);
                     SyncDeckSpriteList(app);
+                    SyncDeckBgTexList(app);
                     SyncDeckAll(app);
                     return 0;
                 case VK_ESCAPE:
@@ -610,6 +653,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
         app.renderer.ForceReloadAll();
         SyncDeckSceneList(app);
         SyncDeckSpriteList(app);
+        SyncDeckBgTexList(app);
         SyncDeckAll(app);
     };
     cbs.onSelectMonitor = [&](int idx) {
@@ -634,6 +678,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
     app.deck.Create(hInst, app.visHwnd, &app.config, std::move(cbs));
     SyncDeckSceneList(app);
     SyncDeckSpriteList(app);
+    SyncDeckBgTexList(app);
     app.deck.PopulateMonitors(app.monitors, hasExternalTv ? tvMonIdx : laptopMonIdx);
 
     if (hasExternalTv) {

@@ -128,6 +128,7 @@ FluxDrop links **exclusively** against built-in Windows system libraries — no 
 | `R` | Jump to a random scene (respects Control Deck search/filter) |
 | `U` | **1-Click Random Double-Preset Mashup** (MilkDrop 3 style) |
 | `K` / `J` | Toggle **MilkDrop 3 Sprites** (`Off` / `Feedback Burn-In` / `4K Float`) · Cycle Sprite Style (`6` procedural + `sprites/*.png`) |
+| `G` / `W` | Cycle **Background Portrait / Texture Layer** (`Off` / `Behind Scene` / `MilkDrop Warp` / `Ghost OLED`) · Cycle next image in `textures/` |
 | `P` / `Y` | Cycle **Live Color Palette** (`6` moods) · Cycle **Live Symmetry / Kaleidoscope** (`Off` / `Mirror` / `Quad` / `6x` / `8x`) |
 | `T` | Flash **Now-Playing Track Toast** (Spotify, YouTube Music, VLC, foobar2000, MusicBee, Winamp) |
 | `B` / `N` / `V` | Toggle **Layer B Mashup** · Cycle Layer B · Cycle Blend Mode |

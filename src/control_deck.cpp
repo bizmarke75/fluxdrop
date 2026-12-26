@@ -36,6 +36,10 @@ enum ControlIds : int {
     ID_COMBO_SPRITEMODE,
     ID_COMBO_SPRITESTYLE,
     ID_BTN_SPRITEBURST,
+    ID_COMBO_BGMODE,
+    ID_COMBO_BGIMAGE,
+    ID_SLIDER_BGOP,
+    ID_CHK_BGWARP,
     ID_CHK_AUTOCYCLE,
     ID_CHK_LOCK,
     ID_CHK_BEATSWITCH,
@@ -91,7 +95,7 @@ bool ControlDeck::Create(HINSTANCE hInst, HWND ownerVisHwnd, AppConfig* cfg, Con
     RegisterClassExW(&wc);
 
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-    RECT rc{ 0, 0, 476, 708 };
+    RECT rc{ 0, 0, 476, 738 };
     AdjustWindowRect(&rc, style, FALSE);
 
     hwnd_ = CreateWindowExW(
@@ -169,9 +173,9 @@ void ControlDeck::CreateControls() {
 
     listScenes_ = CreateWindowExW(WS_EX_CLIENTEDGE, L"LISTBOX", nullptr,
                                   WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
-                                  12, y, 452, 146, hwnd_, (HMENU)ID_LIST_SCENES, hInst_, nullptr);
+                                  12, y, 452, 122, hwnd_, (HMENU)ID_LIST_SCENES, hInst_, nullptr);
     SendMessageW(listScenes_, WM_SETFONT, (WPARAM)fontMono_, TRUE);
-    y += 151;
+    y += 126;
 
     addBtn(L"< Prev", ID_BTN_PREV, 12, y, 78, 24);
     addBtn(L"Next >", ID_BTN_NEXT, 94, y, 78, 24);
@@ -254,7 +258,35 @@ void ControlDeck::CreateControls() {
                                         236, y, 166, 180, hwnd_, (HMENU)ID_COMBO_SPRITESTYLE, hInst_, nullptr);
     SendMessageW(comboSpriteStyle_, WM_SETFONT, (WPARAM)fontUi_, TRUE);
     addBtn(L"Burst!", ID_BTN_SPRITEBURST, 406, y - 1, 58, 23);
-    y += 28;
+    y += 27;
+
+    // Background Portrait / Texture Layer (textures/)
+    addLabel(L"BG Portrait Mode (G):", 12, y, 160, 15);
+    chkBgWarp_ = addCheck(L"Bass Warp", ID_CHK_BGWARP, 146, y - 1, 82, 17);
+    addLabel(L"Image in textures\\ (W):", 236, y, 160, 15);
+    lblBgOpVal_ = addLabel(L"45%", 428, y, 36, 15, fontMono_);
+    y += 16;
+
+    comboBgMode_ = CreateWindowExW(0, L"COMBOBOX", nullptr,
+                                   WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
+                                   12, y, 150, 150, hwnd_, (HMENU)ID_COMBO_BGMODE, hInst_, nullptr);
+    SendMessageW(comboBgMode_, WM_SETFONT, (WPARAM)fontUi_, TRUE);
+    SendMessageW(comboBgMode_, CB_ADDSTRING, 0, (LPARAM)L"Off");
+    SendMessageW(comboBgMode_, CB_ADDSTRING, 0, (LPARAM)L"Behind Scene");
+    SendMessageW(comboBgMode_, CB_ADDSTRING, 0, (LPARAM)L"MilkDrop Warp");
+    SendMessageW(comboBgMode_, CB_ADDSTRING, 0, (LPARAM)L"Ghost OLED");
+
+    comboBgImage_ = CreateWindowExW(0, L"COMBOBOX", nullptr,
+                                    WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
+                                    168, y, 170, 180, hwnd_, (HMENU)ID_COMBO_BGIMAGE, hInst_, nullptr);
+    SendMessageW(comboBgImage_, WM_SETFONT, (WPARAM)fontUi_, TRUE);
+
+    sliderBgOp_ = CreateWindowExW(0, TRACKBAR_CLASSW, nullptr,
+                                  WS_CHILD | WS_VISIBLE | TBS_HORZ | TBS_NOTICKS,
+                                  340, y + 1, 126, 20, hwnd_, (HMENU)ID_SLIDER_BGOP, hInst_, nullptr);
+    SendMessageW(sliderBgOp_, TBM_SETRANGE, TRUE, MAKELONG(10, 100));
+    SendMessageW(sliderBgOp_, TBM_SETPOS, TRUE, 45);
+    y += 27;
 
     // Target Display + Scale + 4K Overlay
     addLabel(L"Target Display (4K Samsung TV / Laptop):", 12, y, 300, 15);
@@ -330,7 +362,7 @@ void ControlDeck::CreateControls() {
     SendMessageW(lblTelemetry_, WM_SETFONT, (WPARAM)fontMono_, TRUE);
     y += 80;
 
-    addLabel(L"Keys: Space=Next  U=Mashup  K/J=Sprites  P=Palette  Y=Mirror  M=TV  F1=Help", 12, y, 456, 16);
+    addLabel(L"Keys: Space=Next  G/W=BG Portrait  K/J=Sprites  P=Palette  Y=Mirror  F1=Help", 12, y, 456, 16);
 }
 
 void ControlDeck::Show(bool visible, const MonitorInfo* placeOnMonitor, bool floatOnTop) {
@@ -388,6 +420,24 @@ void ControlDeck::PopulateSpriteStyles(const std::vector<std::string>& styleName
     }
     if (activeStyle >= 0 && activeStyle < (int)styleNames.size()) {
         SendMessageW(comboSpriteStyle_, CB_SETCURSEL, activeStyle, 0);
+    }
+    updatingUi_ = false;
+}
+
+void ControlDeck::PopulateBgTextures(const std::vector<std::string>& texNames, int activeTex) {
+    if (!comboBgImage_) return;
+    updatingUi_ = true;
+    SendMessageW(comboBgImage_, CB_RESETCONTENT, 0, 0);
+    if (texNames.empty()) {
+        SendMessageW(comboBgImage_, CB_ADDSTRING, 0, (LPARAM)L"(Drop in textures\\ + F5)");
+        SendMessageW(comboBgImage_, CB_SETCURSEL, 0, 0);
+    } else {
+        for (const auto& s : texNames) {
+            std::wstring ws = Utf8ToWide(s);
+            SendMessageW(comboBgImage_, CB_ADDSTRING, 0, (LPARAM)ws.c_str());
+        }
+        int sel = std::clamp(activeTex, 0, (int)texNames.size() - 1);
+        SendMessageW(comboBgImage_, CB_SETCURSEL, sel, 0);
     }
     updatingUi_ = false;
 }
@@ -516,6 +566,15 @@ void ControlDeck::SyncFromConfig(int activeSceneIdx, int layerSceneIdx, int acti
     SendMessageW(comboSymmetry_, CB_SETCURSEL, (WPARAM)(int)cfg_->symmetryMode, 0);
     SendMessageW(comboSpriteMode_, CB_SETCURSEL, (WPARAM)(int)cfg_->spriteMode, 0);
     SendMessageW(comboSpriteStyle_, CB_SETCURSEL, (WPARAM)cfg_->spriteStyle, 0);
+    SendMessageW(comboBgMode_, CB_SETCURSEL, (WPARAM)(int)cfg_->bgTexMode, 0);
+    SendMessageW(comboBgImage_, CB_SETCURSEL, (WPARAM)cfg_->bgTexIndex, 0);
+    SendMessageW(sliderBgOp_, TBM_SETPOS, TRUE, (LPARAM)(int)(cfg_->bgTexOpacity * 100.0f + 0.5f));
+    SendMessageW(chkBgWarp_, BM_SETCHECK, cfg_->bgTexBassWarp ? BST_CHECKED : BST_UNCHECKED, 0);
+    {
+        std::wostringstream bs;
+        bs << (int)(cfg_->bgTexOpacity * 100.0f + 0.5f) << L"%";
+        SetWindowTextW(lblBgOpVal_, bs.str().c_str());
+    }
 
     SendMessageW(sliderSens_, TBM_SETPOS, TRUE, (LPARAM)(int)(cfg_->sensitivity * 100.0f + 0.5f));
     SendMessageW(sliderCalm_, TBM_SETPOS, TRUE, (LPARAM)(int)(cfg_->trailCalmness * 100.0f + 0.5f));
@@ -628,6 +687,13 @@ LRESULT ControlDeck::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     ms << L"Mix " << pos << L"%";
                     SetWindowTextW(lblMixVal_, ms.str().c_str());
                     if (cbs_.onConfigChanged) cbs_.onConfigChanged();
+                } else if ((HWND)lp == sliderBgOp_) {
+                    int pos = (int)SendMessageW(sliderBgOp_, TBM_GETPOS, 0, 0);
+                    cfg_->bgTexOpacity = (float)pos / 100.0f;
+                    std::wostringstream bs;
+                    bs << pos << L"%";
+                    SetWindowTextW(lblBgOpVal_, bs.str().c_str());
+                    if (cbs_.onConfigChanged) cbs_.onConfigChanged();
                 }
             }
             return 0;
@@ -710,6 +776,29 @@ LRESULT ControlDeck::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 case ID_BTN_SPRITEBURST:
                     if (cfg_->spriteMode == SpriteMode::Off) cfg_->spriteMode = SpriteMode::FeedbackBurnIn;
                     if (cbs_.onSpriteBurst) cbs_.onSpriteBurst();
+                    if (cbs_.onConfigChanged) cbs_.onConfigChanged();
+                    break;
+                case ID_COMBO_BGMODE:
+                    if (code == CBN_SELCHANGE) {
+                        int sel = (int)SendMessageW(comboBgMode_, CB_GETCURSEL, 0, 0);
+                        if (sel >= 0 && sel < (int)BgTexMode::Count) {
+                            cfg_->bgTexMode = static_cast<BgTexMode>(sel);
+                            if (cbs_.onConfigChanged) cbs_.onConfigChanged();
+                        }
+                    }
+                    break;
+                case ID_COMBO_BGIMAGE:
+                    if (code == CBN_SELCHANGE) {
+                        int sel = (int)SendMessageW(comboBgImage_, CB_GETCURSEL, 0, 0);
+                        if (sel >= 0) {
+                            cfg_->bgTexIndex = sel;
+                            if (cfg_->bgTexMode == BgTexMode::Off) cfg_->bgTexMode = BgTexMode::MilkWarpScreen;
+                            if (cbs_.onConfigChanged) cbs_.onConfigChanged();
+                        }
+                    }
+                    break;
+                case ID_CHK_BGWARP:
+                    cfg_->bgTexBassWarp = (SendMessageW(chkBgWarp_, BM_GETCHECK, 0, 0) == BST_CHECKED);
                     if (cbs_.onConfigChanged) cbs_.onConfigChanged();
                     break;
                 case ID_CHK_MASHUP:

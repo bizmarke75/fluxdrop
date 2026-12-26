@@ -34,6 +34,7 @@ public:
 
     void PopulateScenes(const std::vector<std::pair<std::string, std::string>>& scenes, int activeIndex, int layerIndex);
     void PopulateSpriteStyles(const std::vector<std::string>& styleNames, int activeStyle);
+    void PopulateBgTextures(const std::vector<std::string>& texNames, int activeTex);
     void PopulateMonitors(const std::vector<MonitorInfo>& monitors, int activeIndex);
     void SyncFromConfig(int activeSceneIdx, int layerSceneIdx, int activeMonitorIdx, bool isFullscreen);
     void UpdateTelemetry(const RuntimeStats& stats);
@@ -88,6 +89,13 @@ private:
     HWND comboSymmetry_ = nullptr;
     HWND comboSpriteMode_ = nullptr;
     HWND comboSpriteStyle_ = nullptr;
+
+    // Background Image / Portrait Layer (textures/)
+    HWND comboBgMode_ = nullptr;
+    HWND comboBgImage_ = nullptr;
+    HWND sliderBgOp_ = nullptr;
+    HWND lblBgOpVal_ = nullptr;
+    HWND chkBgWarp_ = nullptr;
 
     HWND chkAutoCycle_ = nullptr;
     HWND chkLock_ = nullptr;

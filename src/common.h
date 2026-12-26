@@ -66,6 +66,14 @@ enum class SpriteMode : int {
     Count = 3
 };
 
+enum class BgTexMode : int {
+    Off = 0,
+    BehindScene = 1,    // Portrait sits cleanly behind glowing visuals
+    MilkWarpScreen = 2, // Classic MilkDrop sampler_pic screen glow through trails
+    GhostOled = 3,      // Moody low-key dark portrait breathing in OLED blacks
+    Count = 4
+};
+
 enum class SceneKind : int {
     NativeHlsl = 0,
     Shadertoy = 1,
@@ -144,7 +152,13 @@ struct AppConfig {
     PaletteMode paletteMode = PaletteMode::Natural;
     SymmetryMode symmetryMode = SymmetryMode::Off;
     SpriteMode spriteMode = SpriteMode::Off;
-    int spriteStyle = 0; // 0..7 procedural sprites or 8+ custom PNGs from sprites/
+    int spriteStyle = 0; // 0..5 procedural sprites or 6+ custom PNGs from sprites/
+
+    // Full-Screen Background Image / Portrait Layer (textures/)
+    BgTexMode bgTexMode = BgTexMode::Off;
+    int bgTexIndex = 0;
+    float bgTexOpacity = 0.45f;
+    bool bgTexBassWarp = true;
 
     int targetMonitorIndex = -1;
 };
