@@ -18,6 +18,7 @@ enum ControlIds : int {
     ID_BTN_PREV,
     ID_BTN_NEXT,
     ID_BTN_RANDOM,
+    ID_BTN_MASHUP_RND,
     ID_BTN_RELOAD,
     ID_BTN_HELP,
     ID_COMBO_MONITOR,
@@ -25,15 +26,22 @@ enum ControlIds : int {
     ID_COMBO_SCALE,
     ID_COMBO_OVERLAY,
     ID_SLIDER_SENS,
+    ID_SLIDER_CALM,
     ID_CHK_MASHUP,
     ID_COMBO_LAYERB,
     ID_COMBO_BLEND,
     ID_SLIDER_MIX,
+    ID_COMBO_PALETTE,
+    ID_COMBO_SYMMETRY,
+    ID_COMBO_SPRITEMODE,
+    ID_COMBO_SPRITESTYLE,
+    ID_BTN_SPRITEBURST,
     ID_CHK_AUTOCYCLE,
     ID_CHK_LOCK,
     ID_CHK_BEATSWITCH,
     ID_CHK_OLED,
     ID_CHK_HUD,
+    ID_CHK_NOWPLAYING,
     ID_CHK_VSYNC
 };
 
@@ -66,11 +74,11 @@ bool ControlDeck::Create(HINSTANCE hInst, HWND ownerVisHwnd, AppConfig* cfg, Con
 
     bgBrush_ = CreateSolidBrush(kColBg);
     panelBrush_ = CreateSolidBrush(kColPanel);
-    fontUi_ = CreateFontW(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+    fontUi_ = CreateFontW(-12, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                           OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
-    fontBold_ = CreateFontW(-15, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+    fontBold_ = CreateFontW(-14, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
-    fontMono_ = CreateFontW(-12, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+    fontMono_ = CreateFontW(-11, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FIXED_PITCH, L"Consolas");
 
     WNDCLASSEXW wc{};
@@ -83,13 +91,13 @@ bool ControlDeck::Create(HINSTANCE hInst, HWND ownerVisHwnd, AppConfig* cfg, Con
     RegisterClassExW(&wc);
 
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-    RECT rc{ 0, 0, 456, 728 };
+    RECT rc{ 0, 0, 476, 708 };
     AdjustWindowRect(&rc, style, FALSE);
 
     hwnd_ = CreateWindowExW(
         0,
         wc.lpszClassName,
-        L"FluxDrop — 4K Control Deck",
+        L"FluxDrop v1.1 — 4K MilkDrop 3 Control Deck",
         style,
         CW_USEDEFAULT, CW_USEDEFAULT,
         rc.right - rc.left, rc.bottom - rc.top,
@@ -133,91 +141,138 @@ void ControlDeck::CreateControls() {
         return hWnd;
     };
 
-    int y = 10;
-    addLabel(L"FLUXDROP  //  HLSL + SHADERTOY + MILKDROP", 14, y, 338, 20, fontBold_);
-    addBtn(L"? Help (F1)", ID_BTN_HELP, 358, y - 2, 84, 24);
-    y += 26;
+    int y = 8;
+    addLabel(L"FLUXDROP v1.1  //  MILKDROP 3 + PLANE9 + SHADERTOY", 12, y, 360, 18, fontBold_);
+    addBtn(L"? Help (F1)", ID_BTN_HELP, 380, y - 2, 84, 22);
+    y += 22;
 
-    lblSceneCount_ = addLabel(L"Scenes & Presets (click to crossfade):", 14, y, 428, 16);
-    y += 18;
+    lblSceneCount_ = addLabel(L"Library:", 12, y, 452, 15);
+    y += 16;
 
-    // Fast Category Filter + Live Search Bar for 10,000+ presets
     comboFilter_ = CreateWindowExW(0, L"COMBOBOX", nullptr,
                                    WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
-                                   14, y, 162, 160, hwnd_, (HMENU)ID_COMBO_FILTER, hInst_, nullptr);
+                                   12, y, 162, 160, hwnd_, (HMENU)ID_COMBO_FILTER, hInst_, nullptr);
     SendMessageW(comboFilter_, WM_SETFONT, (WPARAM)fontUi_, TRUE);
     SendMessageW(comboFilter_, CB_ADDSTRING, 0, (LPARAM)L"All Engines");
     SendMessageW(comboFilter_, CB_ADDSTRING, 0, (LPARAM)L"Native HLSL (14)");
     SendMessageW(comboFilter_, CB_ADDSTRING, 0, (LPARAM)L"Shadertoy GLSL");
     SendMessageW(comboFilter_, CB_ADDSTRING, 0, (LPARAM)L"MilkDrop .milk");
+    SendMessageW(comboFilter_, CB_ADDSTRING, 0, (LPARAM)L"MilkDrop 3 .milk2");
     SendMessageW(comboFilter_, CB_SETCURSEL, 0, 0);
 
     editSearch_ = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
                                   WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
-                                  182, y, 260, 23, hwnd_, (HMENU)ID_EDIT_SEARCH, hInst_, nullptr);
+                                  180, y, 284, 22, hwnd_, (HMENU)ID_EDIT_SEARCH, hInst_, nullptr);
     SendMessageW(editSearch_, WM_SETFONT, (WPARAM)fontUi_, TRUE);
-    SendMessageW(editSearch_, EM_SETCUEBANNER, TRUE, (LPARAM)L"Search presets (e.g. 2077, vortex, tunnel)...");
-    y += 28;
+    SendMessageW(editSearch_, EM_SETCUEBANNER, TRUE, (LPARAM)L"Search 10,000+ presets (vortex, 2077, geiss)...");
+    y += 26;
 
     listScenes_ = CreateWindowExW(WS_EX_CLIENTEDGE, L"LISTBOX", nullptr,
                                   WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
-                                  14, y, 428, 174, hwnd_, (HMENU)ID_LIST_SCENES, hInst_, nullptr);
+                                  12, y, 452, 146, hwnd_, (HMENU)ID_LIST_SCENES, hInst_, nullptr);
     SendMessageW(listScenes_, WM_SETFONT, (WPARAM)fontMono_, TRUE);
-    y += 180;
+    y += 151;
 
-    addBtn(L"< Prev", ID_BTN_PREV, 14, y, 100, 26);
-    addBtn(L"Next >", ID_BTN_NEXT, 120, y, 100, 26);
-    addBtn(L"Random", ID_BTN_RANDOM, 226, y, 100, 26);
-    addBtn(L"Reload F5", ID_BTN_RELOAD, 332, y, 110, 26);
-    y += 34;
+    addBtn(L"< Prev", ID_BTN_PREV, 12, y, 78, 24);
+    addBtn(L"Next >", ID_BTN_NEXT, 94, y, 78, 24);
+    addBtn(L"Random (R)", ID_BTN_RANDOM, 176, y, 88, 24);
+    addBtn(L"Mashup (U)", ID_BTN_MASHUP_RND, 268, y, 96, 24);
+    addBtn(L"Reload F5", ID_BTN_RELOAD, 368, y, 96, 24);
+    y += 30;
 
-    // Plane9-style Dual-Scene Mashup Section
-    chkMashup_ = addCheck(L"Plane9 Mashup Layer B (B)", ID_CHK_MASHUP, 14, y, 206, 20);
-    addLabel(L"Blend Mode (V):", 230, y + 2, 110, 16);
-    lblMixVal_ = addLabel(L"Mix 65%", 378, y + 2, 64, 16, fontMono_);
-    y += 22;
+    // Plane9 / MilkDrop 3 Dual-Scene Layer B
+    chkMashup_ = addCheck(L"Mashup Layer B (B)", ID_CHK_MASHUP, 12, y, 165, 18);
+    addLabel(L"Blend (V):", 236, y + 1, 70, 15);
+    lblMixVal_ = addLabel(L"Mix 60%", 404, y + 1, 60, 15, fontMono_);
+    y += 19;
 
     comboLayerB_ = CreateWindowExW(0, L"COMBOBOX", nullptr,
                                    WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
-                                   14, y, 210, 220, hwnd_, (HMENU)ID_COMBO_LAYERB, hInst_, nullptr);
+                                   12, y, 218, 220, hwnd_, (HMENU)ID_COMBO_LAYERB, hInst_, nullptr);
     SendMessageW(comboLayerB_, WM_SETFONT, (WPARAM)fontUi_, TRUE);
 
     comboBlend_ = CreateWindowExW(0, L"COMBOBOX", nullptr,
                                   WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
-                                  230, y, 212, 160, hwnd_, (HMENU)ID_COMBO_BLEND, hInst_, nullptr);
+                                  236, y, 228, 160, hwnd_, (HMENU)ID_COMBO_BLEND, hInst_, nullptr);
     SendMessageW(comboBlend_, WM_SETFONT, (WPARAM)fontUi_, TRUE);
     SendMessageW(comboBlend_, CB_ADDSTRING, 0, (LPARAM)L"Screen (Plane9 Glow)");
     SendMessageW(comboBlend_, CB_ADDSTRING, 0, (LPARAM)L"Additive (High Energy)");
     SendMessageW(comboBlend_, CB_ADDSTRING, 0, (LPARAM)L"Luma Key (Float Brights)");
     SendMessageW(comboBlend_, CB_ADDSTRING, 0, (LPARAM)L"Difference (Psychedelic)");
     SendMessageW(comboBlend_, CB_ADDSTRING, 0, (LPARAM)L"Beat Pulse (Bass Surge)");
-    y += 28;
+    y += 25;
 
     sliderMix_ = CreateWindowExW(0, TRACKBAR_CLASSW, nullptr,
                                  WS_CHILD | WS_VISIBLE | TBS_HORZ | TBS_NOTICKS,
-                                 10, y, 434, 22, hwnd_, (HMENU)ID_SLIDER_MIX, hInst_, nullptr);
+                                 8, y, 460, 20, hwnd_, (HMENU)ID_SLIDER_MIX, hInst_, nullptr);
     SendMessageW(sliderMix_, TBM_SETRANGE, TRUE, MAKELONG(10, 100));
-    SendMessageW(sliderMix_, TBM_SETPOS, TRUE, 65);
+    SendMessageW(sliderMix_, TBM_SETPOS, TRUE, 60);
+    y += 24;
+
+    // MilkDrop 3 Live FX: Palette (P) + Symmetry (Y)
+    addLabel(L"Color Palette (P):", 12, y, 210, 15);
+    addLabel(L"Symmetry / Kaleidoscope (Y):", 236, y, 220, 15);
+    y += 16;
+
+    comboPalette_ = CreateWindowExW(0, L"COMBOBOX", nullptr,
+                                    WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
+                                    12, y, 218, 160, hwnd_, (HMENU)ID_COMBO_PALETTE, hInst_, nullptr);
+    SendMessageW(comboPalette_, WM_SETFONT, (WPARAM)fontUi_, TRUE);
+    SendMessageW(comboPalette_, CB_ADDSTRING, 0, (LPARAM)L"Natural (Original)");
+    SendMessageW(comboPalette_, CB_ADDSTRING, 0, (LPARAM)L"Deep Cyber (Cyan/Violet)");
+    SendMessageW(comboPalette_, CB_ADDSTRING, 0, (LPARAM)L"Crimson Noir (OLED Ember)");
+    SendMessageW(comboPalette_, CB_ADDSTRING, 0, (LPARAM)L"Solar Gold (Warm Amber)");
+    SendMessageW(comboPalette_, CB_ADDSTRING, 0, (LPARAM)L"Emerald Void (Teal/Green)");
+    SendMessageW(comboPalette_, CB_ADDSTRING, 0, (LPARAM)L"Monochrome Silver (Clean)");
+
+    comboSymmetry_ = CreateWindowExW(0, L"COMBOBOX", nullptr,
+                                     WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
+                                     236, y, 228, 160, hwnd_, (HMENU)ID_COMBO_SYMMETRY, hInst_, nullptr);
+    SendMessageW(comboSymmetry_, WM_SETFONT, (WPARAM)fontUi_, TRUE);
+    SendMessageW(comboSymmetry_, CB_ADDSTRING, 0, (LPARAM)L"Off (Normal)");
+    SendMessageW(comboSymmetry_, CB_ADDSTRING, 0, (LPARAM)L"Mirror Horizontal");
+    SendMessageW(comboSymmetry_, CB_ADDSTRING, 0, (LPARAM)L"Quad Mirror (XY)");
+    SendMessageW(comboSymmetry_, CB_ADDSTRING, 0, (LPARAM)L"6-Fold Kaleidoscope");
+    SendMessageW(comboSymmetry_, CB_ADDSTRING, 0, (LPARAM)L"8-Fold Kaleidoscope");
+    y += 27;
+
+    // MilkDrop 3 Sprites (K / J)
+    addLabel(L"MilkDrop 3 Sprites Mode (K):", 12, y, 210, 15);
+    addLabel(L"Sprite Style / Custom PNGs (J):", 236, y, 220, 15);
+    y += 16;
+
+    comboSpriteMode_ = CreateWindowExW(0, L"COMBOBOX", nullptr,
+                                       WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
+                                       12, y, 218, 140, hwnd_, (HMENU)ID_COMBO_SPRITEMODE, hInst_, nullptr);
+    SendMessageW(comboSpriteMode_, WM_SETFONT, (WPARAM)fontUi_, TRUE);
+    SendMessageW(comboSpriteMode_, CB_ADDSTRING, 0, (LPARAM)L"Off");
+    SendMessageW(comboSpriteMode_, CB_ADDSTRING, 0, (LPARAM)L"Feedback Burn-In (Trails)");
+    SendMessageW(comboSpriteMode_, CB_ADDSTRING, 0, (LPARAM)L"Crisp 4K Float (Overlay)");
+
+    comboSpriteStyle_ = CreateWindowExW(0, L"COMBOBOX", nullptr,
+                                        WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
+                                        236, y, 166, 180, hwnd_, (HMENU)ID_COMBO_SPRITESTYLE, hInst_, nullptr);
+    SendMessageW(comboSpriteStyle_, WM_SETFONT, (WPARAM)fontUi_, TRUE);
+    addBtn(L"Burst!", ID_BTN_SPRITEBURST, 406, y - 1, 58, 23);
     y += 28;
 
-    // Target Display (4K Samsung TV / Laptop)
-    addLabel(L"Target Display (4K Samsung TV / Laptop):", 14, y, 290, 16);
-    y += 18;
+    // Target Display + Scale + 4K Overlay
+    addLabel(L"Target Display (4K Samsung TV / Laptop):", 12, y, 300, 15);
+    y += 16;
     comboMonitor_ = CreateWindowExW(0, L"COMBOBOX", nullptr,
                                     WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
-                                    14, y, 302, 160, hwnd_, (HMENU)ID_COMBO_MONITOR, hInst_, nullptr);
+                                    12, y, 332, 160, hwnd_, (HMENU)ID_COMBO_MONITOR, hInst_, nullptr);
     SendMessageW(comboMonitor_, WM_SETFONT, (WPARAM)fontUi_, TRUE);
-    btnFullscreen_ = addBtn(L"Fullscreen (F)", ID_BTN_FULLSCREEN, 324, y - 1, 118, 25);
-    y += 32;
+    btnFullscreen_ = addBtn(L"Fullscreen (F)", ID_BTN_FULLSCREEN, 350, y - 1, 114, 23);
+    y += 27;
 
-    // Iris Xe Scale + Native 4K Overlay
-    addLabel(L"Iris Xe Render Scale:", 14, y, 200, 16);
-    addLabel(L"Native-4K Audio Overlay:", 230, y, 200, 16);
-    y += 18;
+    addLabel(L"Iris Xe Render Scale:", 12, y, 210, 15);
+    addLabel(L"Native-4K Scope Overlay (O):", 236, y, 220, 15);
+    y += 16;
 
     comboScale_ = CreateWindowExW(0, L"COMBOBOX", nullptr,
                                   WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
-                                  14, y, 210, 160, hwnd_, (HMENU)ID_COMBO_SCALE, hInst_, nullptr);
+                                  12, y, 218, 160, hwnd_, (HMENU)ID_COMBO_SCALE, hInst_, nullptr);
     SendMessageW(comboScale_, WM_SETFONT, (WPARAM)fontUi_, TRUE);
     SendMessageW(comboScale_, CB_ADDSTRING, 0, (LPARAM)L"Auto DRS (Locked 60 FPS)");
     SendMessageW(comboScale_, CB_ADDSTRING, 0, (LPARAM)L"50% (1080p -> 4K)");
@@ -227,45 +282,55 @@ void ControlDeck::CreateControls() {
 
     comboOverlay_ = CreateWindowExW(0, L"COMBOBOX", nullptr,
                                     WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST,
-                                    230, y, 212, 160, hwnd_, (HMENU)ID_COMBO_OVERLAY, hInst_, nullptr);
+                                    236, y, 228, 160, hwnd_, (HMENU)ID_COMBO_OVERLAY, hInst_, nullptr);
     SendMessageW(comboOverlay_, WM_SETFONT, (WPARAM)fontUi_, TRUE);
-    SendMessageW(comboOverlay_, CB_ADDSTRING, 0, (LPARAM)L"Off (Pure Scene)");
+    SendMessageW(comboOverlay_, CB_ADDSTRING, 0, (LPARAM)L"Off (Clean Pure Scene)");
     SendMessageW(comboOverlay_, CB_ADDSTRING, 0, (LPARAM)L"4K Oscilloscope");
     SendMessageW(comboOverlay_, CB_ADDSTRING, 0, (LPARAM)L"4K Mirror Spectrum");
     SendMessageW(comboOverlay_, CB_ADDSTRING, 0, (LPARAM)L"4K Beat Reactor Ring");
-    y += 30;
+    y += 27;
 
-    // Audio Sensitivity
-    addLabel(L"Audio Sensitivity / Reactivity:", 14, y, 240, 16);
-    lblSensVal_ = addLabel(L"1.15x", 384, y, 58, 16, fontMono_);
-    y += 18;
+    // Dual Side-by-Side Sliders: Audio Sensitivity + Trail Calmness
+    addLabel(L"Audio Sensitivity:", 12, y, 140, 15);
+    lblSensVal_ = addLabel(L"1.25x", 180, y, 48, 15, fontMono_);
+    addLabel(L"Trail Calmness (Clean -> Trippy):", 236, y, 180, 15);
+    lblCalmVal_ = addLabel(L"88%", 426, y, 38, 15, fontMono_);
+    y += 16;
+
     sliderSens_ = CreateWindowExW(0, TRACKBAR_CLASSW, nullptr,
                                   WS_CHILD | WS_VISIBLE | TBS_HORZ | TBS_NOTICKS,
-                                  10, y, 434, 22, hwnd_, (HMENU)ID_SLIDER_SENS, hInst_, nullptr);
+                                  8, y, 224, 20, hwnd_, (HMENU)ID_SLIDER_SENS, hInst_, nullptr);
     SendMessageW(sliderSens_, TBM_SETRANGE, TRUE, MAKELONG(40, 300));
-    SendMessageW(sliderSens_, TBM_SETPOS, TRUE, 115);
-    y += 28;
+    SendMessageW(sliderSens_, TBM_SETPOS, TRUE, 125);
 
-    // Checkboxes
-    chkAutoCycle_  = addCheck(L"Auto-Cycle (30s)", ID_CHK_AUTOCYCLE, 14, y, 206, 20);
-    chkLock_       = addCheck(L"Lock Scene (L)", ID_CHK_LOCK, 230, y, 206, 20);
-    y += 22;
-    chkBeatSwitch_ = addCheck(L"Beat Drop Switch", ID_CHK_BEATSWITCH, 14, y, 206, 20);
-    chkOled_       = addCheck(L"OLED/QLED Deep Black", ID_CHK_OLED, 230, y, 206, 20);
-    y += 22;
-    chkHud_        = addCheck(L"Auto-Fade TV HUD (I)", ID_CHK_HUD, 14, y, 206, 20);
-    chkVsync_      = addCheck(L"VSync 60Hz Lock", ID_CHK_VSYNC, 230, y, 206, 20);
-    y += 28;
+    sliderCalm_ = CreateWindowExW(0, TRACKBAR_CLASSW, nullptr,
+                                  WS_CHILD | WS_VISIBLE | TBS_HORZ | TBS_NOTICKS,
+                                  232, y, 234, 20, hwnd_, (HMENU)ID_SLIDER_CALM, hInst_, nullptr);
+    SendMessageW(sliderCalm_, TBM_SETRANGE, TRUE, MAKELONG(60, 100));
+    SendMessageW(sliderCalm_, TBM_SETPOS, TRUE, 88);
+    y += 24;
+
+    // Checkboxes (compact 3-column layout)
+    chkAutoCycle_  = addCheck(L"Auto-Cycle", ID_CHK_AUTOCYCLE, 12, y, 144, 18);
+    chkLock_       = addCheck(L"Lock (L)", ID_CHK_LOCK, 162, y, 144, 18);
+    chkBeatSwitch_ = addCheck(L"Beat Switch", ID_CHK_BEATSWITCH, 314, y, 150, 18);
+    y += 20;
+    chkOled_       = addCheck(L"OLED Black", ID_CHK_OLED, 12, y, 144, 18);
+    chkHud_        = addCheck(L"TV HUD (I)", ID_CHK_HUD, 162, y, 144, 18);
+    chkNowPlaying_ = addCheck(L"Track Toast", ID_CHK_NOWPLAYING, 314, y, 150, 18);
+    y += 20;
+    chkVsync_      = addCheck(L"VSync 60Hz Lock", ID_CHK_VSYNC, 12, y, 180, 18);
+    y += 24;
 
     // Live Telemetry Box
     lblTelemetry_ = CreateWindowExW(WS_EX_CLIENTEDGE, L"STATIC",
                                     L"Initializing telemetry...",
                                     WS_CHILD | WS_VISIBLE | SS_LEFT,
-                                    14, y, 428, 82, hwnd_, nullptr, hInst_, nullptr);
+                                    12, y, 452, 76, hwnd_, nullptr, hInst_, nullptr);
     SendMessageW(lblTelemetry_, WM_SETFONT, (WPARAM)fontMono_, TRUE);
-    y += 88;
+    y += 80;
 
-    addLabel(L"Keys: Space=Next  B=Mashup  N=LayerB  V=Blend  M=TV  F=Full  O=4K Scope", 14, y, 432, 18);
+    addLabel(L"Keys: Space=Next  U=Mashup  K/J=Sprites  P=Palette  Y=Mirror  M=TV  F1=Help", 12, y, 456, 16);
 }
 
 void ControlDeck::Show(bool visible, const MonitorInfo* placeOnMonitor, bool floatOnTop) {
@@ -313,6 +378,20 @@ void ControlDeck::PopulateScenes(const std::vector<std::pair<std::string, std::s
     ApplySceneFilter(activeIndex, layerIndex);
 }
 
+void ControlDeck::PopulateSpriteStyles(const std::vector<std::string>& styleNames, int activeStyle) {
+    if (!comboSpriteStyle_) return;
+    updatingUi_ = true;
+    SendMessageW(comboSpriteStyle_, CB_RESETCONTENT, 0, 0);
+    for (const auto& s : styleNames) {
+        std::wstring ws = Utf8ToWide(s);
+        SendMessageW(comboSpriteStyle_, CB_ADDSTRING, 0, (LPARAM)ws.c_str());
+    }
+    if (activeStyle >= 0 && activeStyle < (int)styleNames.size()) {
+        SendMessageW(comboSpriteStyle_, CB_SETCURSEL, activeStyle, 0);
+    }
+    updatingUi_ = false;
+}
+
 void ControlDeck::ApplySceneFilter(int activeSceneIdx, int layerSceneIdx) {
     if (!listScenes_ || !comboLayerB_) return;
     updatingUi_ = true;
@@ -331,6 +410,7 @@ void ControlDeck::ApplySceneFilter(int activeSceneIdx, int layerSceneIdx) {
         if (catFilter == 1) catOk = (e.category == "FEEDBACK" || e.category == "3D" || e.category == "SCENE");
         else if (catFilter == 2) catOk = (e.category == "SHADERTOY");
         else if (catFilter == 3) catOk = (e.category == "MILK");
+        else if (catFilter == 4) catOk = (e.category == "MILK2");
         if (!catOk) continue;
 
         if (!query.empty() && e.nameLower.find(query) == std::string::npos) continue;
@@ -341,7 +421,6 @@ void ControlDeck::ApplySceneFilter(int activeSceneIdx, int layerSceneIdx) {
         }
     }
 
-    // Fast Win32 listbox batch update (WM_SETREDRAW disabled during fill)
     SendMessageW(listScenes_, WM_SETREDRAW, FALSE, 0);
     SendMessageW(listScenes_, LB_RESETCONTENT, 0, 0);
 
@@ -350,9 +429,9 @@ void ControlDeck::ApplySceneFilter(int activeSceneIdx, int layerSceneIdx) {
         int gIdx = filteredIndices_[row];
         const auto& e = allScenes_[gIdx];
         std::string shortName = e.name;
-        if (shortName.size() > 30) shortName = shortName.substr(0, 29) + "~";
+        if (shortName.size() > 36) shortName = shortName.substr(0, 35) + "~";
         std::ostringstream oss;
-        oss << std::left << std::setw(31) << std::setfill(' ') << shortName
+        oss << std::left << std::setw(37) << std::setfill(' ') << shortName
             << " [" << e.category << "]";
         std::wstring ws = Utf8ToWide(oss.str());
         SendMessageW(listScenes_, LB_ADDSTRING, 0, (LPARAM)ws.c_str());
@@ -362,7 +441,6 @@ void ControlDeck::ApplySceneFilter(int activeSceneIdx, int layerSceneIdx) {
     SendMessageW(listScenes_, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(listScenes_, nullptr, TRUE);
 
-    // Update header count label cleanly
     std::wostringstream hdr;
     if (totalMatched > kMaxListItems) {
         hdr << L"Library: " << totalMatched << L" matches (showing top " << kMaxListItems << L" — type to search):";
@@ -371,7 +449,6 @@ void ControlDeck::ApplySceneFilter(int activeSceneIdx, int layerSceneIdx) {
     }
     SetWindowTextW(lblSceneCount_, hdr.str().c_str());
 
-    // Keep Layer B dropdown fast: include top 23 built-in scenes + active Layer B + top 60 filtered matches
     SendMessageW(comboLayerB_, WM_SETREDRAW, FALSE, 0);
     SendMessageW(comboLayerB_, CB_RESETCONTENT, 0, 0);
     layerComboIndices_.clear();
@@ -405,9 +482,7 @@ void ControlDeck::PopulateMonitors(const std::vector<MonitorInfo>& monitors, int
     if (!comboMonitor_) return;
     updatingUi_ = true;
     SendMessageW(comboMonitor_, CB_RESETCONTENT, 0, 0);
-    for (const auto& m : monitors) {
-        SendMessageW(comboMonitor_, CB_ADDSTRING, 0, (LPARAM)m.label.c_str());
-    }
+    for (const auto& m : monitors) SendMessageW(comboMonitor_, CB_ADDSTRING, 0, (LPARAM)m.label.c_str());
     if (activeIndex >= 0 && activeIndex < (int)monitors.size()) {
         SendMessageW(comboMonitor_, CB_SETCURSEL, activeIndex, 0);
     }
@@ -420,7 +495,6 @@ void ControlDeck::SyncFromConfig(int activeSceneIdx, int layerSceneIdx, int acti
     lastActiveScene_ = activeSceneIdx;
     lastLayerScene_ = layerSceneIdx;
 
-    // Sync selection inside current filtered listbox if visible
     int listSel = -1;
     for (int row = 0; row < (int)filteredIndices_.size(); ++row) {
         if (filteredIndices_[row] == activeSceneIdx) { listSel = row; break; }
@@ -438,13 +512,22 @@ void ControlDeck::SyncFromConfig(int activeSceneIdx, int layerSceneIdx, int acti
     SendMessageW(comboScale_, CB_SETCURSEL, (WPARAM)(int)cfg_->scaleMode, 0);
     SendMessageW(comboOverlay_, CB_SETCURSEL, (WPARAM)(int)cfg_->overlayMode, 0);
     SendMessageW(comboBlend_, CB_SETCURSEL, (WPARAM)(int)cfg_->mashupBlend, 0);
+    SendMessageW(comboPalette_, CB_SETCURSEL, (WPARAM)(int)cfg_->paletteMode, 0);
+    SendMessageW(comboSymmetry_, CB_SETCURSEL, (WPARAM)(int)cfg_->symmetryMode, 0);
+    SendMessageW(comboSpriteMode_, CB_SETCURSEL, (WPARAM)(int)cfg_->spriteMode, 0);
+    SendMessageW(comboSpriteStyle_, CB_SETCURSEL, (WPARAM)cfg_->spriteStyle, 0);
 
     SendMessageW(sliderSens_, TBM_SETPOS, TRUE, (LPARAM)(int)(cfg_->sensitivity * 100.0f + 0.5f));
+    SendMessageW(sliderCalm_, TBM_SETPOS, TRUE, (LPARAM)(int)(cfg_->trailCalmness * 100.0f + 0.5f));
     SendMessageW(sliderMix_, TBM_SETPOS, TRUE, (LPARAM)(int)(cfg_->mashupMix * 100.0f + 0.5f));
 
     std::wostringstream ss;
     ss << std::fixed << std::setprecision(2) << cfg_->sensitivity << L"x";
     SetWindowTextW(lblSensVal_, ss.str().c_str());
+
+    std::wostringstream cs;
+    cs << (int)(cfg_->trailCalmness * 100.0f + 0.5f) << L"%";
+    SetWindowTextW(lblCalmVal_, cs.str().c_str());
 
     std::wostringstream ms;
     ms << L"Mix " << (int)(cfg_->mashupMix * 100.0f + 0.5f) << L"%";
@@ -456,6 +539,7 @@ void ControlDeck::SyncFromConfig(int activeSceneIdx, int layerSceneIdx, int acti
     SendMessageW(chkBeatSwitch_, BM_SETCHECK, cfg_->beatAutoSwitch ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(chkOled_, BM_SETCHECK, cfg_->oledDeepBlack ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(chkHud_, BM_SETCHECK, cfg_->showHud ? BST_CHECKED : BST_UNCHECKED, 0);
+    SendMessageW(chkNowPlaying_, BM_SETCHECK, cfg_->showNowPlaying ? BST_CHECKED : BST_UNCHECKED, 0);
     SendMessageW(chkVsync_, BM_SETCHECK, cfg_->vsync ? BST_CHECKED : BST_UNCHECKED, 0);
 
     SetWindowTextW(btnFullscreen_, isFullscreen ? L"Windowed (F)" : L"Fullscreen (F)");
@@ -473,17 +557,20 @@ void ControlDeck::UpdateTelemetry(const RuntimeStats& stats) {
     };
 
     std::wstring dev = stats.audioDeviceName;
-    if (dev.size() > 38) dev = dev.substr(0, 35) + L"...";
+    if (dev.size() > 40) dev = dev.substr(0, 37) + L"...";
+    std::string np = stats.nowPlaying;
+    if (np.size() > 44) np = np.substr(0, 41) + "...";
 
     std::wostringstream oss;
-    oss << L" GPU : " << Utf8ToWide(stats.adapterName)
-        << (stats.mashupEnabled ? L" [MASHUP ON]" : L"") << L"\r\n"
-        << L" PERF: " << std::fixed << std::setprecision(1) << stats.fps << L" FPS ("
+    oss << L" GPU  : " << Utf8ToWide(stats.adapterName)
+        << (stats.mashupEnabled ? L" [MASHUP]" : L"") << L"\r\n"
+        << L" PERF : " << std::fixed << std::setprecision(1) << stats.fps << L" FPS ("
         << stats.frameMs << L"ms) | " << stats.internalWidth << L"x" << stats.internalHeight
         << L" -> " << stats.outputWidth << L"x" << stats.outputHeight << L"\r\n"
-        << L" AUDIO: " << (stats.hasAudioSignal ? L"[LIVE] " : L"[IDLE] ") << dev << L"\r\n"
+        << L" AUDIO: " << (stats.hasAudioSignal ? L"[LIVE] " : L"[IDLE] ")
+        << (np.empty() ? dev : Utf8ToWide(np)) << L"\r\n"
         << L" BPM:" << (int)(stats.bpm + 0.5f)
-        << L" B[" << makeBar(stats.bass) << L"] M[" << makeBar(stats.mid) << L"] T[" << makeBar(stats.treb) << L"]";
+        << L"  B[" << makeBar(stats.bass) << L"] M[" << makeBar(stats.mid) << L"] T[" << makeBar(stats.treb) << L"]";
 
     SetWindowTextW(lblTelemetry_, oss.str().c_str());
 }
@@ -527,6 +614,13 @@ LRESULT ControlDeck::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     ss << std::fixed << std::setprecision(2) << cfg_->sensitivity << L"x";
                     SetWindowTextW(lblSensVal_, ss.str().c_str());
                     if (cbs_.onConfigChanged) cbs_.onConfigChanged();
+                } else if ((HWND)lp == sliderCalm_) {
+                    int pos = (int)SendMessageW(sliderCalm_, TBM_GETPOS, 0, 0);
+                    cfg_->trailCalmness = (float)pos / 100.0f;
+                    std::wostringstream cs;
+                    cs << pos << L"%";
+                    SetWindowTextW(lblCalmVal_, cs.str().c_str());
+                    if (cbs_.onConfigChanged) cbs_.onConfigChanged();
                 } else if ((HWND)lp == sliderMix_) {
                     int pos = (int)SendMessageW(sliderMix_, TBM_GETPOS, 0, 0);
                     cfg_->mashupMix = (float)pos / 100.0f;
@@ -545,14 +639,10 @@ LRESULT ControlDeck::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
             switch (id) {
                 case ID_COMBO_FILTER:
-                    if (code == CBN_SELCHANGE) {
-                        ApplySceneFilter(lastActiveScene_, lastLayerScene_);
-                    }
+                    if (code == CBN_SELCHANGE) ApplySceneFilter(lastActiveScene_, lastLayerScene_);
                     break;
                 case ID_EDIT_SEARCH:
-                    if (code == EN_CHANGE) {
-                        ApplySceneFilter(lastActiveScene_, lastLayerScene_);
-                    }
+                    if (code == EN_CHANGE) ApplySceneFilter(lastActiveScene_, lastLayerScene_);
                     break;
                 case ID_LIST_SCENES:
                     if (code == LBN_SELCHANGE) {
@@ -579,6 +669,49 @@ LRESULT ControlDeck::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                         }
                     }
                     break;
+                case ID_COMBO_PALETTE:
+                    if (code == CBN_SELCHANGE) {
+                        int sel = (int)SendMessageW(comboPalette_, CB_GETCURSEL, 0, 0);
+                        if (sel >= 0 && sel < (int)PaletteMode::Count) {
+                            cfg_->paletteMode = static_cast<PaletteMode>(sel);
+                            if (cbs_.onConfigChanged) cbs_.onConfigChanged();
+                        }
+                    }
+                    break;
+                case ID_COMBO_SYMMETRY:
+                    if (code == CBN_SELCHANGE) {
+                        int sel = (int)SendMessageW(comboSymmetry_, CB_GETCURSEL, 0, 0);
+                        if (sel >= 0 && sel < (int)SymmetryMode::Count) {
+                            cfg_->symmetryMode = static_cast<SymmetryMode>(sel);
+                            if (cbs_.onConfigChanged) cbs_.onConfigChanged();
+                        }
+                    }
+                    break;
+                case ID_COMBO_SPRITEMODE:
+                    if (code == CBN_SELCHANGE) {
+                        int sel = (int)SendMessageW(comboSpriteMode_, CB_GETCURSEL, 0, 0);
+                        if (sel >= 0 && sel < (int)SpriteMode::Count) {
+                            cfg_->spriteMode = static_cast<SpriteMode>(sel);
+                            if (cbs_.onConfigChanged) cbs_.onConfigChanged();
+                        }
+                    }
+                    break;
+                case ID_COMBO_SPRITESTYLE:
+                    if (code == CBN_SELCHANGE) {
+                        int sel = (int)SendMessageW(comboSpriteStyle_, CB_GETCURSEL, 0, 0);
+                        if (sel >= 0) {
+                            cfg_->spriteStyle = sel;
+                            if (cfg_->spriteMode == SpriteMode::Off) cfg_->spriteMode = SpriteMode::FeedbackBurnIn;
+                            if (cbs_.onSpriteBurst) cbs_.onSpriteBurst();
+                            if (cbs_.onConfigChanged) cbs_.onConfigChanged();
+                        }
+                    }
+                    break;
+                case ID_BTN_SPRITEBURST:
+                    if (cfg_->spriteMode == SpriteMode::Off) cfg_->spriteMode = SpriteMode::FeedbackBurnIn;
+                    if (cbs_.onSpriteBurst) cbs_.onSpriteBurst();
+                    if (cbs_.onConfigChanged) cbs_.onConfigChanged();
+                    break;
                 case ID_CHK_MASHUP:
                     cfg_->mashupEnabled = (SendMessageW(chkMashup_, BM_GETCHECK, 0, 0) == BST_CHECKED);
                     if (cbs_.onConfigChanged) cbs_.onConfigChanged();
@@ -586,7 +719,6 @@ LRESULT ControlDeck::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 case ID_BTN_PREV:   if (cbs_.onPrevScene) cbs_.onPrevScene(); break;
                 case ID_BTN_NEXT:   if (cbs_.onNextScene) cbs_.onNextScene(); break;
                 case ID_BTN_RANDOM:
-                    // If user filtered/searched in the Deck, pick randomly from their filtered results!
                     if (!filteredIndices_.empty() && filteredIndices_.size() < allScenes_.size() && cbs_.onSelectScene) {
                         int pick = filteredIndices_[std::rand() % filteredIndices_.size()];
                         cbs_.onSelectScene(pick);
@@ -594,6 +726,7 @@ LRESULT ControlDeck::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                         cbs_.onRandomScene();
                     }
                     break;
+                case ID_BTN_MASHUP_RND: if (cbs_.onRandomMashup) cbs_.onRandomMashup(); break;
                 case ID_BTN_RELOAD: if (cbs_.onReloadShaders) cbs_.onReloadShaders(); break;
                 case ID_BTN_HELP:   if (cbs_.onShowHelp) cbs_.onShowHelp(); break;
                 case ID_BTN_FULLSCREEN: if (cbs_.onToggleFullscreen) cbs_.onToggleFullscreen(); break;
@@ -639,6 +772,10 @@ LRESULT ControlDeck::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     break;
                 case ID_CHK_HUD:
                     cfg_->showHud = (SendMessageW(chkHud_, BM_GETCHECK, 0, 0) == BST_CHECKED);
+                    if (cbs_.onConfigChanged) cbs_.onConfigChanged();
+                    break;
+                case ID_CHK_NOWPLAYING:
+                    cfg_->showNowPlaying = (SendMessageW(chkNowPlaying_, BM_GETCHECK, 0, 0) == BST_CHECKED);
                     if (cbs_.onConfigChanged) cbs_.onConfigChanged();
                     break;
                 case ID_CHK_VSYNC:

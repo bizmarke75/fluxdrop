@@ -12,7 +12,6 @@ namespace flux {
 
 namespace {
 
-// Custom ID3DInclude so transpiled Shadertoy shaders compiled from memory can #include "_shadertoy.hlsli" & "_common.hlsli"
 class ScenesIncludeHandler final : public ID3DInclude {
 public:
     explicit ScenesIncludeHandler(const std::wstring& baseDir) : baseDir_(baseDir) {}
@@ -25,10 +24,7 @@ public:
         std::streamsize sz = in.tellg();
         in.seekg(0, std::ios::beg);
         char* buf = new char[(size_t)sz];
-        if (!in.read(buf, sz)) {
-            delete[] buf;
-            return E_FAIL;
-        }
+        if (!in.read(buf, sz)) { delete[] buf; return E_FAIL; }
         *ppData = buf;
         *pBytes = (UINT)sz;
         return S_OK;
@@ -57,7 +53,7 @@ VSOut main(uint id : SV_VertexID) {
 }
 )";
 
-// Native 4K Final Composite + Plane9 Dual-Layer Mashup Blend + CAS Sharpen + ACES Filmic + Native 4K Overlays
+// Native 4K Final Composite + Plane9 Mashup + MilkDrop 3 Live Symmetry & Color Palettes + CAS Sharpen + ACES + 4K Overlays
 const char* kCompositePS = R"(
 cbuffer cbComposite : register(b0) {
     float4 uOutRes;   // x=outW, y=outH, z=1/outW, w=1/outH
@@ -66,6 +62,7 @@ cbuffer cbComposite : register(b0) {
     float4 uOverlay;  // x=overlayMode, y=time, z=beat, w=vol
     float4 uBands;    // x=bass, y=mid, z=treb, w=centroid
     float4 uMashup;   // x=enabled, y=blendMode, z=mixAmount, w=0
+    float4 uFx;       // x=paletteMode, y=symmetryMode, z=trailCalmness, w=0
 };
 
 Texture2D tSceneA : register(t0);
@@ -79,11 +76,62 @@ struct PSIn {
     float2 uv  : TEXCOORD0;
 };
 
-float spec(float x) {
-    return tAudio.SampleLevel(sLinear, float2(saturate(x), 0.25), 0).r;
+float spec(float x) { return tAudio.SampleLevel(sLinear, float2(saturate(x), 0.25), 0).r; }
+float wave(float x) { return tAudio.SampleLevel(sLinear, float2(saturate(x), 0.75), 0).r; }
+
+float2 applySymmetry(float2 uv, int symMode, float aspect, float t) {
+    if (symMode <= 0) return uv;
+    if (symMode == 1) {
+        // Mirror X
+        return float2(abs(uv.x - 0.5) + 0.5, uv.y);
+    }
+    if (symMode == 2) {
+        // Mirror XY (Quad)
+        return float2(abs(uv.x - 0.5) + 0.5, abs(uv.y - 0.5) + 0.5);
+    }
+    // 6-fold or 8-fold MilkDrop 3 Live Kaleidoscope
+    float slices = (symMode == 3) ? 6.0 : 8.0;
+    float2 p = (uv - 0.5) * float2(aspect, 1.0);
+    float r = length(p);
+    float a = atan2(p.y, p.x) + t * 0.08;
+    float sec = 6.2831853 / slices;
+    a = abs(fmod(abs(a), sec) - sec * 0.5);
+    float2 kp = float2(cos(a), sin(a)) * r;
+    kp.x /= aspect;
+    return saturate(kp + 0.5);
 }
-float wave(float x) {
-    return tAudio.SampleLevel(sLinear, float2(saturate(x), 0.75), 0).r;
+
+float3 applyPalette(float3 col, int palMode) {
+    if (palMode <= 0) return col;
+    float luma = dot(col, float3(0.299, 0.587, 0.114));
+    float hi = saturate(luma * 1.15);
+    if (palMode == 1) {
+        // Deep Cyber (electric cyan / violet / obsidian)
+        float3 c = lerp(float3(0.03, 0.04, 0.14), float3(0.05, 0.85, 1.35), smoothstep(0.05, 0.65, hi));
+        c = lerp(c, float3(0.95, 0.30, 1.35), smoothstep(0.55, 1.0, hi));
+        return lerp(col * 0.2, c * (0.35 + luma * 1.25), 0.88);
+    }
+    if (palMode == 2) {
+        // Crimson Noir (OLED obsidian / crimson / molten ember)
+        float3 c = lerp(float3(0.08, 0.01, 0.02), float3(1.30, 0.08, 0.16), smoothstep(0.06, 0.60, hi));
+        c = lerp(c, float3(1.45, 0.58, 0.10), smoothstep(0.58, 1.0, hi));
+        return c * saturate(luma * 1.55);
+    }
+    if (palMode == 3) {
+        // Solar Gold (warm amber / magenta / sunlit gold)
+        float3 c = lerp(float3(0.14, 0.02, 0.12), float3(1.25, 0.24, 0.58), smoothstep(0.05, 0.55, hi));
+        c = lerp(c, float3(1.50, 0.96, 0.25), smoothstep(0.52, 1.0, hi));
+        return c * saturate(luma * 1.45);
+    }
+    if (palMode == 4) {
+        // Emerald Void (deep teal / neon green)
+        float3 c = lerp(float3(0.01, 0.08, 0.10), float3(0.06, 1.15, 0.68), smoothstep(0.06, 0.65, hi));
+        c = lerp(c, float3(0.65, 1.45, 1.10), smoothstep(0.62, 1.0, hi));
+        return c * saturate(luma * 1.45);
+    }
+    // 5: Monochrome Silver (ultra-clean minimalist contrast)
+    float m = pow(saturate(luma * 1.12), 1.08);
+    return float3(m * 0.94, m * 0.98, m * 1.06);
 }
 
 float3 sampleCAS(Texture2D tex, float2 uv, float2 texel, float sharp) {
@@ -103,11 +151,7 @@ float3 sampleCAS(Texture2D tex, float2 uv, float2 texel, float sharp) {
 }
 
 float3 acesToneMap(float3 x) {
-    const float a = 2.51;
-    const float b = 0.03;
-    const float c = 2.43;
-    const float d = 0.59;
-    const float e = 0.14;
+    const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
     return saturate((x * (a * x + b)) / (x * (c * x + d) + e));
 }
 
@@ -117,7 +161,11 @@ float3 hsv2rgb(float3 c) {
 }
 
 float4 main(PSIn i) : SV_TARGET {
-    float2 uv = i.uv;
+    float2 rawUV = i.uv;
+    float aspect = uOutRes.x * uOutRes.w;
+    int symMode = (int)(uFx.y + 0.5);
+    float2 uv = applySymmetry(rawUV, symMode, aspect, uOverlay.y);
+
     float2 texel = uInRes.zw;
     float sharp = uParams.z;
 
@@ -136,77 +184,76 @@ float4 main(PSIn i) : SV_TARGET {
             float mask = smoothstep(t * 1.4 - 0.35, t * 1.4, luma * 0.75 + 0.125);
             blend = 1.0 - mask;
         } else if (mode == 2) {
-            float2 p = (uv - 0.5) * float2(uOutRes.x * uOutRes.w, 1.0);
+            float2 p = (rawUV - 0.5) * float2(aspect, 1.0);
             float r = length(p);
             float waveEdge = t * 1.55;
             blend = 1.0 - smoothstep(waveEdge - 0.18, waveEdge + 0.06, r);
             float ring = exp(-pow((r - waveEdge) * 14.0, 2.0)) * sin(t * 3.14159);
-            colB += ring * float3(0.5, 0.85, 1.2) * 0.5;
+            colB += ring * float3(0.5, 0.85, 1.2) * 0.45;
         } else if (mode == 3) {
-            float diag = (uv.x * 0.7 + uv.y * 0.3);
+            float diag = (rawUV.x * 0.7 + rawUV.y * 0.3);
             blend = 1.0 - smoothstep(t * 1.3 - 0.25, t * 1.3, diag);
         }
         col = lerp(colA, colB, saturate(blend));
     }
 
-    // Plane9-Style Live Dual-Scene Layering / Mashup (single pass, zero extra GPU pass!)
+    // Plane9 / MilkDrop 3 Dual-Scene Layering (also used automatically by .milk2 double-presets!)
     if (uMashup.x > 0.5) {
         float3 lay = tLayer.SampleLevel(sLinear, uv, 0).rgb;
         int bMode = (int)(uMashup.y + 0.5);
         float mixAmt = uMashup.z;
 
         if (bMode == 0) {
-            // Screen (clean Plane9 glow blend without harsh clipping)
             float3 aN = saturate(col * 0.65);
             float3 bN = saturate(lay * 0.65);
             float3 scr = (1.0 - (1.0 - aN) * (1.0 - bN)) / 0.65;
             col = lerp(col, scr, mixAmt);
         } else if (bMode == 1) {
-            // Additive Glow
-            col = col + lay * mixAmt * 0.85;
+            col = col + lay * mixAmt * 0.82;
         } else if (bMode == 2) {
-            // Luma Key (bright features of Layer B float cleanly over Layer A)
             float lumaB = dot(lay, float3(0.299, 0.587, 0.114));
             float key = smoothstep(0.14, 0.55, lumaB) * mixAmt;
             col = lerp(col, max(col * 0.35, lay * 1.15), key);
         } else if (bMode == 3) {
-            // Difference (psychedelic MilkDrop mashup)
-            col = lerp(col, abs(col - lay * 1.1), mixAmt * 0.85);
+            col = lerp(col, abs(col - lay * 1.1), mixAmt * 0.82);
         } else {
-            // Beat Pulse Mix (Layer B surges in on bass/beat hits)
-            float pulse = saturate(mixAmt * (0.25 + uOverlay.z * 0.95 + uBands.x * 0.45));
-            col = col + lay * pulse * 0.9;
+            float pulse = saturate(mixAmt * (0.22 + uOverlay.z * 0.95 + uBands.x * 0.42));
+            col = col + lay * pulse * 0.88;
         }
     }
 
+    // MilkDrop 3 Live Color Palette Filter
+    int palMode = (int)(uFx.x + 0.5);
+    col = applyPalette(col, palMode);
+
     // ACES filmic tone map + OLED/QLED deep black floor
-    col = acesToneMap(col * 1.15);
+    col = acesToneMap(col * 1.10);
     if (uParams.w > 0.5) {
-        col = max(col - 0.012, 0.0) / 0.988;
-        col = pow(col, float3(1.03, 1.03, 1.03));
+        col = max(col - 0.015, 0.0) / 0.985;
+        col = pow(col, float3(1.04, 1.04, 1.04));
     }
 
-    // Native-4K Crisp Audio Overlays
+    // Optional Native-4K Crisp Audio Overlays (drawn un-mirrored at full native 3840x2160)
     int ovMode = (int)(uOverlay.x + 0.5);
     float time = uOverlay.y;
     float beat = uOverlay.z;
-    float3 ovTint = hsv2rgb(float3(frac(time * 0.03 + uBands.w * 0.35), 0.72, 1.0));
+    float3 ovTint = hsv2rgb(float3(frac(time * 0.03 + uBands.w * 0.35), 0.70, 1.0));
 
     if (ovMode == 1) {
-        float wVal = wave(uv.x);
-        float yTarget = 0.80 + wVal * (0.09 + uBands.x * 0.035);
-        float dist = abs(uv.y - yTarget);
+        float wVal = wave(rawUV.x);
+        float yTarget = 0.82 + wVal * (0.085 + uBands.x * 0.032);
+        float dist = abs(rawUV.y - yTarget);
         float px = uOutRes.w;
         float core = smoothstep(px * 2.4, px * 0.5, dist);
-        float halo = exp(-dist * 70.0) * (0.35 + beat * 0.35);
-        col += core * (ovTint * 0.65 + 0.55) + halo * ovTint * 0.7;
+        float halo = exp(-dist * 75.0) * (0.30 + beat * 0.35);
+        col += core * (ovTint * 0.65 + 0.55) + halo * ovTint * 0.65;
     } else if (ovMode == 2) {
-        float mx = abs(uv.x - 0.5) * 2.0;
+        float mx = abs(rawUV.x - 0.5) * 2.0;
         float bars = 72.0;
         float cell = frac(mx * bars);
         float bin = floor(mx * bars) / bars;
-        float amp = spec(bin * 0.88) * 0.22;
-        float yFromBottom = 1.0 - uv.y;
+        float amp = spec(bin * 0.88) * 0.21;
+        float yFromBottom = 1.0 - rawUV.y;
         float inBar = step(0.14, cell) * step(cell, 0.86);
         float barMask = smoothstep(amp + 0.004, amp - 0.002, yFromBottom) * inBar;
         float capMask = smoothstep(0.005, 0.0, abs(yFromBottom - amp - 0.006)) * inBar;
@@ -214,7 +261,7 @@ float4 main(PSIn i) : SV_TARGET {
         col = lerp(col, col * 0.35 + barCol * 1.15, barMask * 0.82);
         col += capMask * float3(1.0, 1.0, 1.0) * (0.75 + beat * 0.4);
     } else if (ovMode == 3) {
-        float2 p = (uv - 0.5) * float2(uOutRes.x * uOutRes.w, 1.0);
+        float2 p = (rawUV - 0.5) * float2(aspect, 1.0);
         float r = length(p);
         float ang = atan2(p.y, p.x);
         float normAng = abs(ang) / 3.14159265;
@@ -303,6 +350,7 @@ bool Renderer::Initialize(HWND hwnd, int width, int height, const std::wstring& 
     scenesDir_ = rootDir + L"\\scenes";
     shadertoyDir_ = rootDir + L"\\scenes\\shadertoy";
     presetsDir_ = rootDir + L"\\presets";
+    spritesDir_ = rootDir + L"\\sprites";
     outWidth_ = (std::max)(320, width);
     outHeight_ = (std::max)(240, height);
     headless_ = false;
@@ -311,13 +359,15 @@ bool Renderer::Initialize(HWND hwnd, int width, int height, const std::wstring& 
     if (!CreateBackBufferViews()) return false;
     if (!CreateCoreShadersAndResources()) return false;
 
+    sprites_.Initialize(device_.Get(), spritesDir_);
+
     currentScale_ = (outWidth_ >= 2560) ? 0.67f : 1.0f;
     int iw = (std::max)(320, (int)(outWidth_ * currentScale_));
     int ih = (std::max)(180, (int)(outHeight_ * currentScale_));
     if (!CreateInternalTargets(iw, ih)) return false;
 
     LoadAllScenes();
-    FlashHud("FLUXDROP ENGINE READY", 4.0f);
+    FlashHud("FLUXDROP v1.1 READY", 4.0f);
     return true;
 }
 
@@ -326,6 +376,7 @@ bool Renderer::InitializeHeadlessForVerify(const std::wstring& rootDir, std::str
     scenesDir_ = rootDir + L"\\scenes";
     shadertoyDir_ = rootDir + L"\\scenes\\shadertoy";
     presetsDir_ = rootDir + L"\\presets";
+    spritesDir_ = rootDir + L"\\sprites";
     outWidth_ = 1920;
     outHeight_ = 1080;
     headless_ = true;
@@ -341,7 +392,11 @@ bool Renderer::InitializeHeadlessForVerify(const std::wstring& rootDir, std::str
         outReport = rep.str() + "FAIL: Core shader compilation failed: " + lastShaderError_ + "\n";
         return false;
     }
-    rep << "Core Shaders: PASS (fullscreen_vs, composite_mashup_cas_4k_ps, hud_ps, milkdrop_core_ps)\n";
+    if (!sprites_.Initialize(device_.Get(), spritesDir_)) {
+        outReport = rep.str() + "FAIL: SpriteEngine initialization failed.\n";
+        return false;
+    }
+    rep << "Core Shaders + MilkDrop 3 Live FX + SpriteEngine: PASS (" << sprites_.GetStyleCount() << " sprite styles)\n";
 
     if (!CreateInternalTargets(1280, 720) || !EnsureLayerTargets()) {
         outReport = rep.str() + "FAIL: Could not create 16-bit HDR feedback/layer targets.\n";
@@ -351,17 +406,19 @@ bool Renderer::InitializeHeadlessForVerify(const std::wstring& rootDir, std::str
 
     int loaded = LoadAllScenes();
     int validCount = 0;
-    int hlslOk = 0, stoyOk = 0, milkCount = 0, milkSampleVerified = 0;
+    int hlslOk = 0, stoyOk = 0, milkCount = 0, milk2Count = 0, milkSampleVerified = 0;
     for (int idx = 0; idx < (int)scenes_.size(); ++idx) {
         auto& s = scenes_[idx];
-        if (s.meta.kind == SceneKind::MilkDrop) {
-            ++milkCount;
-            // Verify first 8 .milk presets (including all 6 starters) lazily so --verify stays fast even with 10,000+ presets
-            if (milkSampleVerified < 8) {
+        if (s.meta.kind == SceneKind::MilkDrop || s.meta.kind == SceneKind::MilkDrop2) {
+            if (s.meta.kind == SceneKind::MilkDrop2) ++milk2Count;
+            else ++milkCount;
+
+            bool shouldSample = (milkSampleVerified < 8) || (s.meta.kind == SceneKind::MilkDrop2 && milk2Count <= 2);
+            if (shouldSample) {
                 if (EnsureMilkLoaded(idx)) {
                     ++milkSampleVerified;
                     ++validCount;
-                    rep << "  [PASS] " << s.meta.filename << " -> " << s.meta.name << " [MILK]\n";
+                    rep << "  [PASS] " << s.meta.filename << " -> " << s.meta.name << " [" << s.meta.category << "]\n";
                 } else {
                     rep << "  [FAIL] " << s.meta.filename << " -> " << s.lastError << "\n";
                 }
@@ -374,26 +431,30 @@ bool Renderer::InitializeHeadlessForVerify(const std::wstring& rootDir, std::str
             ++validCount;
             if (s.meta.kind == SceneKind::NativeHlsl) ++hlslOk;
             else if (s.meta.kind == SceneKind::Shadertoy) ++stoyOk;
-            rep << "  [PASS] " << s.meta.filename << " -> " << s.meta.name
-                << " [" << s.meta.category << "]\n";
+            rep << "  [PASS] " << s.meta.filename << " -> " << s.meta.name << " [" << s.meta.category << "]\n";
         } else {
             rep << "  [FAIL] " << s.meta.filename << " -> " << s.lastError << "\n";
         }
     }
     rep << "Unified Library Ready: " << validCount << " / " << loaded
         << " (HLSL=" << hlslOk << ", Shadertoy=" << stoyOk
-        << ", MilkDrop=" << milkCount << " [lazy, " << milkSampleVerified << " verified])\n";
+        << ", MilkDrop=" << milkCount << ", MilkDrop2=" << milk2Count
+        << " [lazy, " << milkSampleVerified << " verified])\n";
 
-    // GPU Smoke Test across HLSL + Shadertoy + MilkDrop + Plane9 Dual-Layer Mashup
     AudioSnapshot snap{};
-    snap.bass = 0.85f; snap.mid = 0.6f; snap.treb = 0.5f; snap.vol = 0.7f;
-    snap.bassAtt = 1.4f; snap.midAtt = 1.1f; snap.trebAtt = 1.0f;
-    snap.beat = 0.9f; snap.bpm = 124.0f; snap.hasSignal = true;
+    snap.bass = 0.95f; snap.mid = 0.65f; snap.treb = 0.55f; snap.vol = 0.75f;
+    snap.bassAtt = 1.45f; snap.midAtt = 1.15f; snap.trebAtt = 1.05f;
+    snap.beat = 0.95f; snap.beatTriggered = true; snap.bpm = 124.0f; snap.hasSignal = true;
     for (int i = 0; i < kAudioTexWidth; ++i) {
         snap.spectrum[i] = 0.5f * std::exp(-(float)i / 180.0f);
         snap.waveform[i] = std::sin(kTwoPi * 4.0f * (float)i / (float)kAudioTexWidth) * 0.6f;
     }
     UpdateAudioTexture(snap);
+
+    AppConfig testCfg{};
+    testCfg.spriteMode = SpriteMode::FeedbackBurnIn;
+    sprites_.TriggerBurst(0, snap);
+    sprites_.Update(1.0f / 60.0f, snap, testCfg);
 
     int testedKinds = 0;
     bool testedHlsl = false, testedStoy = false, testedMilk = false;
@@ -401,20 +462,23 @@ bool Renderer::InitializeHeadlessForVerify(const std::wstring& rootDir, std::str
         auto& s = scenes_[idx];
         if (!s.valid) continue;
         if (s.meta.kind == SceneKind::NativeHlsl && !testedHlsl) {
-            RenderScenePass(s, slotA_, 1.0f / 60.0f, 0.5f, snap);
+            RenderScenePass(s, slotA_, 1.0f / 60.0f, 0.5f, 0.88f, snap);
+            ID3D11RenderTargetView* rtv = slotA_.rtv[slotA_.current].Get();
+            ctx_->OMSetRenderTargets(1, &rtv, nullptr);
+            sprites_.Render(ctx_.Get(), fullscreenVs_.Get(), samplerClamp_.Get(), slotA_.width, slotA_.height, snap, testCfg);
             testedHlsl = true; ++testedKinds;
         } else if (s.meta.kind == SceneKind::Shadertoy && !testedStoy) {
-            RenderScenePass(s, slotLayer_, 1.0f / 60.0f, 0.5f, snap);
+            RenderScenePass(s, slotLayer_, 1.0f / 60.0f, 0.5f, 0.88f, snap);
             testedStoy = true; ++testedKinds;
         } else if (s.meta.kind == SceneKind::MilkDrop && !testedMilk) {
             if (EnsureMilkLoaded(idx)) {
-                RenderScenePass(s, slotB_, 1.0f / 60.0f, 0.5f, snap);
+                RenderScenePass(s, slotB_, 1.0f / 60.0f, 0.5f, 0.88f, snap);
                 testedMilk = true; ++testedKinds;
             }
         }
     }
     ctx_->Flush();
-    rep << "GPU Multi-Engine + Plane9 Mashup Smoke Test: PASS (engines executed=" << testedKinds << "/3)\n";
+    rep << "GPU Multi-Engine + Sprites + Plane9 Mashup Smoke Test: PASS (engines executed=" << testedKinds << "/3)\n";
 
     outReport = rep.str();
     return (loaded > 0 && validCount == loaded && hlslOk >= 14 && stoyOk >= 1 && milkSampleVerified >= 6);
@@ -422,6 +486,7 @@ bool Renderer::InitializeHeadlessForVerify(const std::wstring& rootDir, std::str
 
 void Renderer::Shutdown() {
     if (ctx_) ctx_->ClearState();
+    sprites_.Shutdown();
     scenes_.clear();
     slotLayer_.Reset();
     slotA_.Reset();
@@ -469,12 +534,9 @@ bool Renderer::CreateDeviceAndSwapChain(HWND hwnd, int width, int height, bool h
     ComPtr<IDXGIAdapter> adapter;
     ComPtr<IDXGIFactory2> factory2;
 
-    if (SUCCEEDED(device_.As(&dxgiDevice)) &&
-        SUCCEEDED(dxgiDevice->GetAdapter(&adapter))) {
+    if (SUCCEEDED(device_.As(&dxgiDevice)) && SUCCEEDED(dxgiDevice->GetAdapter(&adapter))) {
         DXGI_ADAPTER_DESC desc{};
-        if (SUCCEEDED(adapter->GetDesc(&desc))) {
-            adapterName_ = WideToUtf8(desc.Description);
-        }
+        if (SUCCEEDED(adapter->GetDesc(&desc))) adapterName_ = WideToUtf8(desc.Description);
         adapter->GetParent(IID_PPV_ARGS(&factory2));
     }
 
@@ -527,10 +589,7 @@ bool Renderer::InitPingPong(PingPong& pp, int w, int h) {
 
     pp.Reset();
     D3D11_TEXTURE2D_DESC td{};
-    td.Width = w;
-    td.Height = h;
-    td.MipLevels = 1;
-    td.ArraySize = 1;
+    td.Width = w; td.Height = h; td.MipLevels = 1; td.ArraySize = 1;
     td.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
     td.SampleDesc.Count = 1;
     td.Usage = D3D11_USAGE_DEFAULT;
@@ -541,8 +600,7 @@ bool Renderer::InitPingPong(PingPong& pp, int w, int h) {
         if (FAILED(device_->CreateRenderTargetView(pp.tex[i].Get(), nullptr, &pp.rtv[i]))) return false;
         if (FAILED(device_->CreateShaderResourceView(pp.tex[i].Get(), nullptr, &pp.srv[i]))) return false;
     }
-    pp.width = w;
-    pp.height = h;
+    pp.width = w; pp.height = h;
     ClearPingPong(pp);
     return true;
 }
@@ -550,13 +608,11 @@ bool Renderer::InitPingPong(PingPong& pp, int w, int h) {
 bool Renderer::CreateInternalTargets(int inW, int inH) {
     inW = std::clamp(inW, 320, 3840) & ~1;
     inH = std::clamp(inH, 180, 2160) & ~1;
-    inWidth_ = inW;
-    inHeight_ = inH;
+    inWidth_ = inW; inHeight_ = inH;
     return InitPingPong(slotA_, inW, inH) && InitPingPong(slotB_, inW, inH);
 }
 
 bool Renderer::EnsureLayerTargets() {
-    // Keep Layer B ultra-light on Intel Iris Xe: cap at 1080p when driving a 4K TV!
     int lw = (outWidth_ >= 2560) ? (std::min)(inWidth_, 1920) : inWidth_;
     int lh = (outHeight_ >= 1440) ? (std::min)(inHeight_, 1080) : inHeight_;
     return InitPingPong(slotLayer_, lw, lh);
@@ -573,16 +629,13 @@ bool Renderer::CompileShaderFromMemory(const char* source, const char* sourceNam
                                        const char* target, ID3DInclude* includeHandler,
                                        ComPtr<ID3DBlob>& outBlob, std::string& outErr) {
     ComPtr<ID3DBlob> errBlob;
-    UINT flags = D3DCOMPILE_OPTIMIZATION_LEVEL3;
     HRESULT hr = D3DCompile(
         source, std::strlen(source), sourceName, nullptr, includeHandler,
-        entry, target, flags, 0, &outBlob, &errBlob);
+        entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &outBlob, &errBlob);
     if (FAILED(hr)) {
-        if (errBlob) {
-            outErr.assign(static_cast<const char*>(errBlob->GetBufferPointer()), errBlob->GetBufferSize());
-        } else {
-            outErr = "Unknown D3DCompile error";
-        }
+        outErr = errBlob
+            ? std::string(static_cast<const char*>(errBlob->GetBufferPointer()), errBlob->GetBufferSize())
+            : "Unknown D3DCompile error";
         return false;
     }
     return true;
@@ -593,34 +646,28 @@ bool Renderer::CreateCoreShadersAndResources() {
     std::string err;
 
     if (!CompileShaderFromMemory(kFullscreenVS, "fullscreen_vs.hlsl", "main", "vs_5_0", nullptr, vsBlob, err)) {
-        lastShaderError_ = "VS: " + err;
-        return false;
+        lastShaderError_ = "VS: " + err; return false;
     }
     if (FAILED(device_->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, &fullscreenVs_))) return false;
 
     if (!CompileShaderFromMemory(kCompositePS, "composite_ps.hlsl", "main", "ps_5_0", nullptr, compBlob, err)) {
-        lastShaderError_ = "Composite PS: " + err;
-        return false;
+        lastShaderError_ = "Composite PS: " + err; return false;
     }
     if (FAILED(device_->CreatePixelShader(compBlob->GetBufferPointer(), compBlob->GetBufferSize(), nullptr, &compositePs_))) return false;
 
     if (!CompileShaderFromMemory(kHudPS, "hud_ps.hlsl", "main", "ps_5_0", nullptr, hudBlob, err)) {
-        lastShaderError_ = "HUD PS: " + err;
-        return false;
+        lastShaderError_ = "HUD PS: " + err; return false;
     }
     if (FAILED(device_->CreatePixelShader(hudBlob->GetBufferPointer(), hudBlob->GetBufferSize(), nullptr, &hudPs_))) return false;
 
-    // Compile Native DirectX 11 MilkDrop Core Pixel Shader
     std::wstring milkCorePath = scenesDir_ + L"\\_milkdrop_core.hlsl";
     HRESULT hrMilk = D3DCompileFromFile(
         milkCorePath.c_str(), nullptr, D3D_COMPILE_STANDARD_FILE_INCLUDE,
         "main", "ps_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &milkBlob, &milkErr);
     if (FAILED(hrMilk) || !milkBlob) {
-        if (milkErr) {
-            lastShaderError_ = std::string("MilkCore PS: ") + std::string(static_cast<const char*>(milkErr->GetBufferPointer()), milkErr->GetBufferSize());
-        } else {
-            lastShaderError_ = "Failed to compile scenes/_milkdrop_core.hlsl";
-        }
+        lastShaderError_ = milkErr
+            ? std::string("MilkCore PS: ") + std::string(static_cast<const char*>(milkErr->GetBufferPointer()), milkErr->GetBufferSize())
+            : "Failed to compile scenes/_milkdrop_core.hlsl";
         return false;
     }
     if (FAILED(device_->CreatePixelShader(milkBlob->GetBufferPointer(), milkBlob->GetBufferSize(), nullptr, &milkCorePs_))) return false;
@@ -659,28 +706,16 @@ bool Renderer::CreateCoreShadersAndResources() {
     if (!makeCB(sizeof(MilkGpuParams), milkCb_)) return false;
 
     D3D11_TEXTURE2D_DESC atd{};
-    atd.Width = kAudioTexWidth;
-    atd.Height = kAudioTexHeight;
-    atd.MipLevels = 1;
-    atd.ArraySize = 1;
-    atd.Format = DXGI_FORMAT_R32_FLOAT;
-    atd.SampleDesc.Count = 1;
-    atd.Usage = D3D11_USAGE_DYNAMIC;
-    atd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-    atd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    atd.Width = kAudioTexWidth; atd.Height = kAudioTexHeight; atd.MipLevels = 1; atd.ArraySize = 1;
+    atd.Format = DXGI_FORMAT_R32_FLOAT; atd.SampleDesc.Count = 1;
+    atd.Usage = D3D11_USAGE_DYNAMIC; atd.BindFlags = D3D11_BIND_SHADER_RESOURCE; atd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     if (FAILED(device_->CreateTexture2D(&atd, nullptr, &audioTex_))) return false;
     if (FAILED(device_->CreateShaderResourceView(audioTex_.Get(), nullptr, &audioSrv_))) return false;
 
     D3D11_TEXTURE2D_DESC htd{};
-    htd.Width = kHudW;
-    htd.Height = kHudH;
-    htd.MipLevels = 1;
-    htd.ArraySize = 1;
-    htd.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    htd.SampleDesc.Count = 1;
-    htd.Usage = D3D11_USAGE_DYNAMIC;
-    htd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-    htd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    htd.Width = kHudW; htd.Height = kHudH; htd.MipLevels = 1; htd.ArraySize = 1;
+    htd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; htd.SampleDesc.Count = 1;
+    htd.Usage = D3D11_USAGE_DYNAMIC; htd.BindFlags = D3D11_BIND_SHADER_RESOURCE; htd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     if (FAILED(device_->CreateTexture2D(&htd, nullptr, &hudTex_))) return false;
     if (FAILED(device_->CreateShaderResourceView(hudTex_.Get(), nullptr, &hudSrv_))) return false;
 
@@ -695,12 +730,10 @@ void Renderer::ParseHlslMetadata(const std::wstring& path, SceneMeta& meta) {
     meta.filename = WideToUtf8(wfile);
     meta.name = meta.filename;
     meta.category = "SCENE";
-    meta.defaultDecay = 0.94f;
+    meta.defaultDecay = 0.92f;
 
     WIN32_FILE_ATTRIBUTE_DATA fad{};
-    if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fad)) {
-        meta.lastWriteTime = fad.ftLastWriteTime;
-    }
+    if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fad)) meta.lastWriteTime = fad.ftLastWriteTime;
 
     std::ifstream in(path);
     std::string line;
@@ -716,7 +749,7 @@ void Renderer::ParseHlslMetadata(const std::wstring& path, SceneMeta& meta) {
         parseTag("@accent", meta.accent);
         size_t dpos = line.find("@decay");
         if (dpos != std::string::npos) {
-            try { meta.defaultDecay = std::clamp(std::stof(Trim(line.substr(dpos + 6))), 0.5f, 0.995f); } catch (...) {}
+            try { meta.defaultDecay = std::clamp(std::stof(Trim(line.substr(dpos + 6))), 0.5f, 0.99f); } catch (...) {}
         }
     }
 }
@@ -749,24 +782,35 @@ void Renderer::ScanDirectoryFiles(const std::wstring& dir, const std::wstring& e
 bool Renderer::EnsureMilkLoaded(int sceneIndex) {
     if (sceneIndex < 0 || sceneIndex >= (int)scenes_.size()) return false;
     SceneGpu& scene = scenes_[sceneIndex];
-    if (scene.meta.kind != SceneKind::MilkDrop) return scene.valid;
+    if (scene.meta.kind != SceneKind::MilkDrop && scene.meta.kind != SceneKind::MilkDrop2) return scene.valid;
 
     if (!scene.milkPreset) {
-        auto preset = std::make_shared<MilkPreset>();
         std::string err;
-        if (!MilkEngine::LoadPresetFile(scene.meta.path, *preset, err)) {
-            scene.lastError = err;
-            scene.valid = false;
-            return false;
+        if (scene.meta.kind == SceneKind::MilkDrop2) {
+            auto pA = std::make_shared<MilkPreset>();
+            auto pB = std::make_shared<MilkPreset>();
+            BlendMode bm = BlendMode::Screen;
+            if (!MilkEngine::LoadMilk2File(scene.meta.path, *pA, *pB, bm, err)) {
+                scene.lastError = err; scene.valid = false; return false;
+            }
+            scene.meta.name = pA->name;
+            scene.meta.lastWriteTime = pA->lastWriteTime;
+            scene.milkPreset = pA;
+            scene.milkPresetB = pB;
+            scene.milk2Blend = bm;
+        } else {
+            auto preset = std::make_shared<MilkPreset>();
+            if (!MilkEngine::LoadPresetFile(scene.meta.path, *preset, err)) {
+                scene.lastError = err; scene.valid = false; return false;
+            }
+            scene.meta.name = preset->name;
+            scene.meta.lastWriteTime = preset->lastWriteTime;
+            scene.milkPreset = preset;
         }
-        scene.meta.name = preset->name;
-        scene.meta.lastWriteTime = preset->lastWriteTime;
-        scene.milkPreset = preset;
         scene.ps = milkCorePs_;
         scene.valid = (milkCorePs_ != nullptr);
     }
 
-    // Update bounded LRU cache (keep at most 12 parsed .milk ASTs in memory)
     auto it = std::find(milkLruCache_.begin(), milkLruCache_.end(), sceneIndex);
     if (it != milkLruCache_.end()) milkLruCache_.erase(it);
     milkLruCache_.push_back(sceneIndex);
@@ -778,6 +822,7 @@ bool Renderer::EnsureMilkLoaded(int sceneIndex) {
         if (evictIdx != activeScene_ && evictIdx != nextScene_ && evictIdx != layerScene_ &&
             evictIdx >= 0 && evictIdx < (int)scenes_.size()) {
             scenes_[evictIdx].milkPreset.reset();
+            scenes_[evictIdx].milkPresetB.reset();
         }
     }
     return scene.valid;
@@ -798,55 +843,36 @@ bool Renderer::CompileSceneEntry(SceneGpu& scene) {
         }
         ComPtr<ID3D11PixelShader> newPs;
         if (FAILED(device_->CreatePixelShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &newPs))) {
-            scene.lastError = "CreatePixelShader failed";
-            return false;
+            scene.lastError = "CreatePixelShader failed"; return false;
         }
-        scene.ps = newPs;
-        scene.valid = true;
-        scene.lastError.clear();
+        scene.ps = newPs; scene.valid = true; scene.lastError.clear();
         return true;
     }
 
     if (scene.meta.kind == SceneKind::Shadertoy) {
         std::string hlslSrc, err;
         if (!ShadertoyCompat::TranspileFileToHlsl(scene.meta.path, hlslSrc, scene.meta, err)) {
-            scene.lastError = err;
-            return false;
+            scene.lastError = err; return false;
         }
         scene.meta.kind = SceneKind::Shadertoy;
         ScenesIncludeHandler inc(scenesDir_);
         ComPtr<ID3DBlob> blob;
         if (!CompileShaderFromMemory(hlslSrc.c_str(), scene.meta.filename.c_str(), "main", "ps_5_0", &inc, blob, err)) {
-            scene.lastError = err;
-            lastShaderError_ = err;
-            return false;
+            scene.lastError = err; lastShaderError_ = err; return false;
         }
         ComPtr<ID3D11PixelShader> newPs;
         if (FAILED(device_->CreatePixelShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &newPs))) {
-            scene.lastError = "CreatePixelShader failed";
-            return false;
+            scene.lastError = "CreatePixelShader failed"; return false;
         }
-        scene.ps = newPs;
-        scene.valid = true;
-        scene.lastError.clear();
+        scene.ps = newPs; scene.valid = true; scene.lastError.clear();
         return true;
     }
 
-    if (scene.meta.kind == SceneKind::MilkDrop) {
-        auto preset = std::make_shared<MilkPreset>();
-        std::string err;
-        if (!MilkEngine::LoadPresetFile(scene.meta.path, *preset, err)) {
-            scene.lastError = err;
-            return false;
-        }
-        scene.meta.filename = preset->filename;
-        scene.meta.name = preset->name;
-        scene.meta.category = "MILK";
-        scene.meta.lastWriteTime = preset->lastWriteTime;
-        scene.milkPreset = preset;
+    if (scene.meta.kind == SceneKind::MilkDrop || scene.meta.kind == SceneKind::MilkDrop2) {
+        scene.milkPreset.reset();
+        scene.milkPresetB.reset();
         scene.ps = milkCorePs_;
         scene.valid = (milkCorePs_ != nullptr);
-        scene.lastError.clear();
         return scene.valid;
     }
 
@@ -855,8 +881,9 @@ bool Renderer::CompileSceneEntry(SceneGpu& scene) {
 
 int Renderer::LoadAllScenes() {
     scenes_.clear();
+    milkLruCache_.clear();
 
-    // 1. Native HLSL scenes (scenes/*.hlsl)
+    // 1. Native HLSL scenes
     std::vector<std::wstring> hlslFiles;
     ScanDirectoryFiles(scenesDir_, L".hlsl", hlslFiles, false);
     std::sort(hlslFiles.begin(), hlslFiles.end());
@@ -867,7 +894,7 @@ int Renderer::LoadAllScenes() {
         scenes_.push_back(std::move(sg));
     }
 
-    // 2. Shadertoy drop-in scenes (scenes/shadertoy/*.stoy and *.glsl)
+    // 2. Shadertoy drop-in scenes
     std::vector<std::wstring> stoyFiles;
     ScanDirectoryFiles(shadertoyDir_, L".stoy", stoyFiles, false);
     ScanDirectoryFiles(shadertoyDir_, L".glsl", stoyFiles, false);
@@ -880,35 +907,38 @@ int Renderer::LoadAllScenes() {
         scenes_.push_back(std::move(sg));
     }
 
-    // 3. Classic MilkDrop presets (presets/**/*.milk) — LAZY ON-DEMAND LOADING (<30ms for 10,000+ presets!)
-    milkLruCache_.clear();
-    std::vector<std::wstring> milkFiles;
-    ScanDirectoryFiles(presetsDir_, L".milk", milkFiles, true);
-    std::sort(milkFiles.begin(), milkFiles.end());
-    scenes_.reserve(scenes_.size() + milkFiles.size());
-    for (const auto& f : milkFiles) {
-        SceneGpu sg;
-        sg.meta.path = f;
-        sg.meta.kind = SceneKind::MilkDrop;
-        sg.meta.category = "MILK";
-        size_t slash = f.find_last_of(L"\\/");
-        std::wstring wfn = (slash != std::wstring::npos) ? f.substr(slash + 1) : f;
-        sg.meta.filename = WideToUtf8(wfn);
-        std::string disp = sg.meta.filename;
-        size_t dot = disp.rfind('.');
-        if (dot != std::string::npos) disp = disp.substr(0, dot);
-        for (char& c : disp) if (c == '_') c = ' ';
-        sg.meta.name = disp;
-        sg.ps = milkCorePs_;
-        sg.valid = (milkCorePs_ != nullptr);
-        scenes_.push_back(std::move(sg));
-    }
+    // 3. Classic MilkDrop (.milk) & MilkDrop 3 Double-Presets (.milk2) — Lazy on-demand loading!
+    auto registerLazyMilk = [&](const std::wstring& ext, SceneKind kind, const char* cat) {
+        std::vector<std::wstring> files;
+        ScanDirectoryFiles(presetsDir_, ext, files, true);
+        std::sort(files.begin(), files.end());
+        scenes_.reserve(scenes_.size() + files.size());
+        for (const auto& f : files) {
+            SceneGpu sg;
+            sg.meta.path = f;
+            sg.meta.kind = kind;
+            sg.meta.category = cat;
+            size_t slash = f.find_last_of(L"\\/");
+            std::wstring wfn = (slash != std::wstring::npos) ? f.substr(slash + 1) : f;
+            sg.meta.filename = WideToUtf8(wfn);
+            std::string disp = sg.meta.filename;
+            size_t dot = disp.rfind('.');
+            if (dot != std::string::npos) disp = disp.substr(0, dot);
+            for (char& c : disp) if (c == '_') c = ' ';
+            sg.meta.name = disp;
+            sg.ps = milkCorePs_;
+            sg.valid = (milkCorePs_ != nullptr);
+            scenes_.push_back(std::move(sg));
+        }
+    };
+
+    registerLazyMilk(L".milk",  SceneKind::MilkDrop,  "MILK");
+    registerLazyMilk(L".milk2", SceneKind::MilkDrop2, "MILK2");
 
     activeScene_ = 0;
     for (int i = 0; i < (int)scenes_.size(); ++i) {
         if (scenes_[i].valid) { activeScene_ = i; break; }
     }
-    // Default Layer B to a great complementary scene (e.g. Quantum Starfield or Solaris Vortex)
     layerScene_ = ((int)scenes_.size() > 8) ? 8 : (((int)scenes_.size() > 1) ? 1 : 0);
     return (int)scenes_.size();
 }
@@ -918,17 +948,17 @@ void Renderer::CheckHotReload(float dt) {
     if (hotReloadTimer_ < 0.85f) return;
     hotReloadTimer_ = 0.0f;
 
-    // Only poll Native HLSL, Shadertoy shaders, and the currently active .milk preset (0% CPU for 10,000+ .milk packs!)
     for (int idx = 0; idx < (int)scenes_.size(); ++idx) {
         auto& s = scenes_[idx];
-        if (s.meta.kind == SceneKind::MilkDrop && idx != activeScene_ && idx != layerScene_) continue;
+        bool isMilk = (s.meta.kind == SceneKind::MilkDrop || s.meta.kind == SceneKind::MilkDrop2);
+        if (isMilk && idx != activeScene_ && idx != layerScene_) continue;
         WIN32_FILE_ATTRIBUTE_DATA fad{};
         if (GetFileAttributesExW(s.meta.path.c_str(), GetFileExInfoStandard, &fad)) {
             if (CompareFileTime(&fad.ftLastWriteTime, &s.meta.lastWriteTime) != 0) {
                 s.meta.lastWriteTime = fad.ftLastWriteTime;
                 if (s.meta.kind == SceneKind::NativeHlsl) ParseHlslMetadata(s.meta.path, s.meta);
-                if (s.meta.kind == SceneKind::MilkDrop) s.milkPreset.reset();
                 if (CompileSceneEntry(s)) {
+                    if (isMilk) EnsureMilkLoaded(idx);
                     FlashHud("HOT-RELOADED: " + s.meta.name, 2.8f);
                 } else {
                     FlashHud("RELOAD ERROR: " + s.meta.filename, 4.5f);
@@ -942,11 +972,12 @@ void Renderer::ForceReloadAll() {
     int prevActive = activeScene_;
     int prevLayer = layerScene_;
     LoadAllScenes();
+    sprites_.ReloadCustomSprites();
     if (!scenes_.empty()) {
         activeScene_ = std::clamp(prevActive, 0, (int)scenes_.size() - 1);
         layerScene_ = std::clamp(prevLayer, 0, (int)scenes_.size() - 1);
     }
-    FlashHud("RELOADED " + std::to_string(scenes_.size()) + " SCENES & PRESETS", 2.8f);
+    FlashHud("RELOADED " + std::to_string(scenes_.size()) + " SCENES & SPRITES", 2.8f);
 }
 
 const SceneGpu* Renderer::GetScene(int index) const {
@@ -967,12 +998,12 @@ void Renderer::SwitchToScene(int index, float transitionSeconds) {
     }
 
     nextScene_ = index;
-    if (scenes_[nextScene_].meta.kind == SceneKind::MilkDrop) {
+    if (scenes_[nextScene_].meta.kind == SceneKind::MilkDrop || scenes_[nextScene_].meta.kind == SceneKind::MilkDrop2) {
         EnsureMilkLoaded(nextScene_);
     }
-    if (scenes_[nextScene_].milkPreset) {
-        MilkEngine::ResetPresetState(*scenes_[nextScene_].milkPreset);
-    }
+    if (scenes_[nextScene_].milkPreset) MilkEngine::ResetPresetState(*scenes_[nextScene_].milkPreset);
+    if (scenes_[nextScene_].milkPresetB) MilkEngine::ResetPresetState(*scenes_[nextScene_].milkPresetB);
+
     transitioning_ = true;
     transitionElapsed_ = 0.0f;
     transitionDuration_ = std::clamp(transitionSeconds, 0.25f, 6.0f);
@@ -988,10 +1019,7 @@ void Renderer::NextScene(float transitionSeconds) {
     int start = transitioning_ && nextScene_ >= 0 ? nextScene_ : activeScene_;
     for (int step = 1; step <= (int)scenes_.size(); ++step) {
         int idx = (start + step) % (int)scenes_.size();
-        if (scenes_[idx].valid) {
-            SwitchToScene(idx, transitionSeconds);
-            return;
-        }
+        if (scenes_[idx].valid) { SwitchToScene(idx, transitionSeconds); return; }
     }
 }
 
@@ -1000,10 +1028,7 @@ void Renderer::PrevScene(float transitionSeconds) {
     int start = transitioning_ && nextScene_ >= 0 ? nextScene_ : activeScene_;
     for (int step = 1; step <= (int)scenes_.size(); ++step) {
         int idx = (start - step + (int)scenes_.size()) % (int)scenes_.size();
-        if (scenes_[idx].valid) {
-            SwitchToScene(idx, transitionSeconds);
-            return;
-        }
+        if (scenes_[idx].valid) { SwitchToScene(idx, transitionSeconds); return; }
     }
 }
 
@@ -1011,11 +1036,8 @@ void Renderer::RandomScene(float transitionSeconds) {
     if (scenes_.size() <= 1) return;
     int curr = transitioning_ && nextScene_ >= 0 ? nextScene_ : activeScene_;
     for (int tries = 0; tries < 24; ++tries) {
-        int idx = std::rand() % (int)scenes_.size();
-        if (idx != curr && scenes_[idx].valid) {
-            SwitchToScene(idx, transitionSeconds);
-            return;
-        }
+        int idx = (int)(((uint32_t)std::rand() * 32768u + (uint32_t)std::rand()) % (uint32_t)scenes_.size());
+        if (idx != curr && scenes_[idx].valid) { SwitchToScene(idx, transitionSeconds); return; }
     }
 }
 
@@ -1025,12 +1047,10 @@ void Renderer::SetLayerScene(int index) {
     if (!scenes_[index].valid) return;
     layerScene_ = index;
     sceneTimeLayer_ = 0.0f;
-    if (scenes_[layerScene_].meta.kind == SceneKind::MilkDrop) {
+    if (scenes_[layerScene_].meta.kind == SceneKind::MilkDrop || scenes_[layerScene_].meta.kind == SceneKind::MilkDrop2) {
         EnsureMilkLoaded(layerScene_);
     }
-    if (scenes_[layerScene_].milkPreset) {
-        MilkEngine::ResetPresetState(*scenes_[layerScene_].milkPreset);
-    }
+    if (scenes_[layerScene_].milkPreset) MilkEngine::ResetPresetState(*scenes_[layerScene_].milkPreset);
     if (slotLayer_.tex[0]) ClearPingPong(slotLayer_);
     FlashHud("LAYER B: " + scenes_[layerScene_].meta.name, 2.8f);
 }
@@ -1039,11 +1059,29 @@ void Renderer::NextLayerScene() {
     if (scenes_.empty()) return;
     for (int step = 1; step <= (int)scenes_.size(); ++step) {
         int idx = (layerScene_ + step) % (int)scenes_.size();
-        if (scenes_[idx].valid && idx != activeScene_) {
-            SetLayerScene(idx);
-            return;
-        }
+        if (scenes_[idx].valid && idx != activeScene_) { SetLayerScene(idx); return; }
     }
+}
+
+void Renderer::TriggerRandomMashup(AppConfig& cfg) {
+    if (scenes_.size() < 2) return;
+    // MilkDrop 3 style 1-click Random Double-Preset Mashup!
+    // Pair a rich 3D/HLSL scene or MilkDrop scene with a complementary Layer B + clean blend mode
+    int idxA = (int)(((uint32_t)std::rand() * 32768u + (uint32_t)std::rand()) % (uint32_t)scenes_.size());
+    // Bias Layer B slightly toward the clean native 3D/Shadertoy scenes (or random Milk) so mashups stay clean!
+    int idxB = (std::rand() % 2 == 0 && scenes_.size() >= 17)
+        ? (std::rand() % 17)
+        : (int)(((uint32_t)std::rand() * 32768u + (uint32_t)std::rand()) % (uint32_t)scenes_.size());
+    if (idxB == idxA) idxB = (idxA + 1) % (int)scenes_.size();
+
+    cfg.mashupEnabled = true;
+    static const BlendMode kCleanBlends[] = { BlendMode::Screen, BlendMode::LumaKey, BlendMode::BeatPulse, BlendMode::Additive };
+    cfg.mashupBlend = kCleanBlends[std::rand() % 4];
+    cfg.mashupMix = 0.55f;
+
+    SwitchToScene(idxA, cfg.transitionSeconds * 0.75f);
+    SetLayerScene(idxB);
+    FlashHud("MASHUP: " + scenes_[idxA].meta.name + " + " + scenes_[idxB].meta.name, 3.8f);
 }
 
 void Renderer::FlashHud(const std::string& message, float seconds) {
@@ -1055,9 +1093,7 @@ void Renderer::Resize(int width, int height) {
     if (!swapChain_ || width < 64 || height < 64) return;
     if (width == outWidth_ && height == outHeight_) return;
 
-    outWidth_ = width;
-    outHeight_ = height;
-
+    outWidth_ = width; outHeight_ = height;
     ctx_->OMSetRenderTargets(0, nullptr, nullptr);
     backBufferRtv_.Reset();
 
@@ -1099,26 +1135,17 @@ void Renderer::UpdateDynamicScale(float dt, const AppConfig& cfg) {
                 float d = std::fabs(currentScale_ - kSteps[i]);
                 if (d < bestDiff) { bestDiff = d; curStep = i; }
             }
-            // In dual-layer Mashup on 4K TV, prefer 50%-67% internal so Iris Xe stays cool @ 60 FPS
             int maxStep = (outWidth_ >= 3000) ? (cfg.mashupEnabled ? 2 : 3) : 4;
-            if (curStep > maxStep) {
-                targetScale = kSteps[maxStep];
-                drsCooldown_ = 1.5f;
-            } else if (emaFrameMs_ > 18.6f) {
-                ++drsSlowFrames_;
-                drsFastFrames_ = 0;
+            if (curStep > maxStep) { targetScale = kSteps[maxStep]; drsCooldown_ = 1.5f; }
+            else if (emaFrameMs_ > 18.6f) {
+                ++drsSlowFrames_; drsFastFrames_ = 0;
                 if (drsSlowFrames_ > 22 && curStep > 0) {
-                    targetScale = kSteps[curStep - 1];
-                    drsSlowFrames_ = 0;
-                    drsCooldown_ = 1.8f;
+                    targetScale = kSteps[curStep - 1]; drsSlowFrames_ = 0; drsCooldown_ = 1.8f;
                 }
             } else if (emaFrameMs_ < 13.5f) {
-                ++drsFastFrames_;
-                drsSlowFrames_ = 0;
+                ++drsFastFrames_; drsSlowFrames_ = 0;
                 if (drsFastFrames_ > 100 && curStep < maxStep) {
-                    targetScale = kSteps[curStep + 1];
-                    drsFastFrames_ = 0;
-                    drsCooldown_ = 2.5f;
+                    targetScale = kSteps[curStep + 1]; drsFastFrames_ = 0; drsCooldown_ = 2.5f;
                 }
             } else {
                 drsSlowFrames_ = (std::max)(0, drsSlowFrames_ - 1);
@@ -1135,7 +1162,8 @@ void Renderer::UpdateDynamicScale(float dt, const AppConfig& cfg) {
     }
 }
 
-void Renderer::RenderScenePass(SceneGpu& scene, PingPong& target, float dt, float sceneTime, const AudioSnapshot& audio) {
+void Renderer::RenderScenePass(SceneGpu& scene, PingPong& target, float dt, float sceneTime,
+                               float trailCalmness, const AudioSnapshot& audio, MilkPreset* overrideMilk) {
     if (!scene.valid || !scene.ps || !target.tex[0]) return;
 
     int prevIdx = target.current;
@@ -1172,15 +1200,15 @@ void Renderer::RenderScenePass(SceneGpu& scene, PingPong& target, float dt, floa
         cb->uExtra[0] = sceneTime;
         cb->uExtra[1] = (float)activeScene_ * 1.618f;
         cb->uExtra[2] = transitioning_ ? (transitionElapsed_ / transitionDuration_) : 0.0f;
-        cb->uExtra[3] = scene.meta.defaultDecay;
+        cb->uExtra[3] = scene.meta.defaultDecay * (0.86f + 0.14f * std::clamp(trailCalmness, 0.6f, 1.0f));
         ctx_->Unmap(frameCb_.Get(), 0);
     }
 
-    // If this is a MilkDrop .milk preset, run the ultra-fast per-frame VM (<0.02ms) and upload cbMilk (b1)
-    if (scene.meta.kind == SceneKind::MilkDrop && scene.milkPreset) {
+    MilkPreset* activeMilk = overrideMilk ? overrideMilk : scene.milkPreset.get();
+    if ((scene.meta.kind == SceneKind::MilkDrop || scene.meta.kind == SceneKind::MilkDrop2) && activeMilk) {
         MilkGpuParams mp{};
         float fps = (emaFrameMs_ > 0.1f) ? (1000.0f / emaFrameMs_) : 60.0f;
-        MilkEngine::EvaluateFrame(*scene.milkPreset, sceneTime, fps, frameIndex_, audio, mp);
+        MilkEngine::EvaluateFrame(*activeMilk, sceneTime, fps, frameIndex_, trailCalmness, audio, mp);
         D3D11_MAPPED_SUBRESOURCE mMap{};
         if (SUCCEEDED(ctx_->Map(milkCb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mMap))) {
             std::memcpy(mMap.pData, &mp, sizeof(MilkGpuParams));
@@ -1265,9 +1293,9 @@ void Renderer::DrawHudTextToBuffer(const std::string& line1, const std::string& 
             }
         }
     };
-    drawBar(14,  44, 160, 5, bass * 0.65f, PackRGBA(255, 65, 110, 255));
-    drawBar(188, 44, 160, 5, mid  * 0.65f, PackRGBA(0, 225, 255, 255));
-    drawBar(362, 44, 160, 5, treb * 0.65f, PackRGBA(175, 115, 255, 255));
+    drawBar(14,  44, 174, 5, bass * 0.65f, PackRGBA(255, 65, 110, 255));
+    drawBar(202, 44, 174, 5, mid  * 0.65f, PackRGBA(0, 225, 255, 255));
+    drawBar(390, 44, 174, 5, treb * 0.65f, PackRGBA(175, 115, 255, 255));
 
     D3D11_MAPPED_SUBRESOURCE mapped{};
     if (SUCCEEDED(ctx_->Map(hudTex_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
@@ -1282,11 +1310,13 @@ void Renderer::DrawHudTextToBuffer(const std::string& line1, const std::string& 
 void Renderer::RenderHud(const RuntimeStats& stats, const AppConfig& cfg, float alpha) {
     if (alpha <= 0.01f) return;
 
-    std::string line1 = stats.currentSceneName;
-    if (stats.mashupEnabled && !stats.layerSceneName.empty()) {
-        line1 += " + " + stats.layerSceneName;
-    } else if (!stats.currentSceneCategory.empty()) {
-        line1 += " [" + stats.currentSceneCategory + "]";
+    std::string line1 = hudBanner_.empty() ? stats.currentSceneName : hudBanner_;
+    if (hudBanner_.empty()) {
+        if (stats.mashupEnabled && !stats.layerSceneName.empty()) {
+            line1 += " + " + stats.layerSceneName;
+        } else if (!stats.currentSceneCategory.empty()) {
+            line1 += " [" + stats.currentSceneCategory + "]";
+        }
     }
 
     std::ostringstream l2;
@@ -1295,7 +1325,8 @@ void Renderer::RenderHud(const RuntimeStats& stats, const AppConfig& cfg, float 
        << (cfg.scaleMode == ScaleMode::AutoDRS ? " DRS" : "")
        << " | " << (int)(stats.bpm + 0.5f) << " BPM"
        << (stats.mashupEnabled ? " | MASHUP" : "")
-       << (cfg.sceneLocked ? " | LOCKED" : "");
+       << (cfg.spriteMode != SpriteMode::Off ? " | SPRITES" : "")
+       << (cfg.sceneLocked ? " | LOCK" : "");
 
     DrawHudTextToBuffer(line1, l2.str(), stats.bass, stats.mid, stats.treb, stats.beat);
 
@@ -1308,14 +1339,9 @@ void Renderer::RenderHud(const RuntimeStats& stats, const AppConfig& cfg, float 
     D3D11_MAPPED_SUBRESOURCE mapped{};
     if (SUCCEEDED(ctx_->Map(hudCb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
         auto* cb = static_cast<HudCB*>(mapped.pData);
-        cb->uRect[0] = marginX;
-        cb->uRect[1] = marginY;
-        cb->uRect[2] = wUV;
-        cb->uRect[3] = hUV;
-        cb->uColor[0] = 1.0f;
-        cb->uColor[1] = 1.0f;
-        cb->uColor[2] = 1.0f;
-        cb->uColor[3] = alpha;
+        cb->uRect[0] = marginX; cb->uRect[1] = marginY;
+        cb->uRect[2] = wUV;     cb->uRect[3] = hUV;
+        cb->uColor[0] = 1.0f;   cb->uColor[1] = 1.0f; cb->uColor[2] = 1.0f; cb->uColor[3] = alpha;
         ctx_->Unmap(hudCb_.Get(), 0);
     }
 
@@ -1335,7 +1361,7 @@ void Renderer::RenderFrame(float dt, const AudioSnapshot& audio, const AppConfig
 
     dt = std::clamp(dt, 0.001f, 0.1f);
     totalTime_ += dt;
-    beatTime_ += dt * (0.55f + audio.bass * 0.85f + audio.beat * 0.65f);
+    beatTime_ += dt * (0.45f + audio.bass * 0.90f + audio.beat * 0.72f);
     sceneTimeA_ += dt;
     sceneTimeB_ += dt;
     sceneTimeLayer_ += dt;
@@ -1347,6 +1373,7 @@ void Renderer::RenderFrame(float dt, const AudioSnapshot& audio, const AppConfig
     UpdateDynamicScale(dt, cfg);
     CheckHotReload(dt);
     UpdateAudioTexture(audio);
+    sprites_.Update(dt, audio, cfg);
 
     float transT = 0.0f;
     if (transitioning_ && nextScene_ >= 0 && nextScene_ < (int)scenes_.size()) {
@@ -1363,32 +1390,59 @@ void Renderer::RenderFrame(float dt, const AudioSnapshot& audio, const AppConfig
     }
 
     // Pass 1: Active scene (+ incoming scene during crossfade)
+    bool activeIsMilk2 = false;
+    BlendMode effectiveBlend = cfg.mashupBlend;
+    float effectiveMix = cfg.mashupMix;
+
     if (activeScene_ >= 0 && activeScene_ < (int)scenes_.size() && scenes_[activeScene_].valid) {
-        if (scenes_[activeScene_].meta.kind == SceneKind::MilkDrop && !scenes_[activeScene_].milkPreset) {
+        auto& sc = scenes_[activeScene_];
+        if ((sc.meta.kind == SceneKind::MilkDrop || sc.meta.kind == SceneKind::MilkDrop2) && !sc.milkPreset) {
             EnsureMilkLoaded(activeScene_);
         }
-        RenderScenePass(scenes_[activeScene_], slotA_, dt, sceneTimeA_, audio);
-    }
-    if (transitioning_ && nextScene_ >= 0 && nextScene_ < (int)scenes_.size() && scenes_[nextScene_].valid) {
-        if (scenes_[nextScene_].meta.kind == SceneKind::MilkDrop && !scenes_[nextScene_].milkPreset) {
-            EnsureMilkLoaded(nextScene_);
+        RenderScenePass(sc, slotA_, dt, sceneTimeA_, cfg.trailCalmness, audio);
+
+        // MilkDrop 3 Feedback Burn-In Sprites stamp right into slotA so they swirl into trails!
+        if (cfg.spriteMode == SpriteMode::FeedbackBurnIn) {
+            D3D11_VIEWPORT vp{ 0.0f, 0.0f, (float)slotA_.width, (float)slotA_.height, 0.0f, 1.0f };
+            ctx_->RSSetViewports(1, &vp);
+            ID3D11RenderTargetView* rtv = slotA_.rtv[slotA_.current].Get();
+            ctx_->OMSetRenderTargets(1, &rtv, nullptr);
+            sprites_.Render(ctx_.Get(), fullscreenVs_.Get(), samplerClamp_.Get(), slotA_.width, slotA_.height, audio, cfg);
         }
-        RenderScenePass(scenes_[nextScene_], slotB_, dt, sceneTimeB_, audio);
+
+        if (sc.meta.kind == SceneKind::MilkDrop2 && sc.milkPresetB) {
+            activeIsMilk2 = true;
+            effectiveBlend = sc.milk2Blend;
+            effectiveMix = 0.62f;
+        }
     }
 
-    // Optional Plane9-Style Dual-Scene Layer B (lazily allocated, zero cost when OFF!)
+    if (transitioning_ && nextScene_ >= 0 && nextScene_ < (int)scenes_.size() && scenes_[nextScene_].valid) {
+        auto& scN = scenes_[nextScene_];
+        if ((scN.meta.kind == SceneKind::MilkDrop || scN.meta.kind == SceneKind::MilkDrop2) && !scN.milkPreset) {
+            EnsureMilkLoaded(nextScene_);
+        }
+        RenderScenePass(scN, slotB_, dt, sceneTimeB_, cfg.trailCalmness, audio);
+    }
+
+    // Layer B: Either automatic .milk2 Preset B OR manual Plane9 Mashup Layer B!
     bool mashupActive = false;
-    if (cfg.mashupEnabled && layerScene_ >= 0 && layerScene_ < (int)scenes_.size() && scenes_[layerScene_].valid) {
-        if (scenes_[layerScene_].meta.kind == SceneKind::MilkDrop && !scenes_[layerScene_].milkPreset) {
+    if (activeIsMilk2 && EnsureLayerTargets()) {
+        auto& sc = scenes_[activeScene_];
+        RenderScenePass(sc, slotLayer_, dt, sceneTimeA_, cfg.trailCalmness, audio, sc.milkPresetB.get());
+        mashupActive = true;
+    } else if (cfg.mashupEnabled && layerScene_ >= 0 && layerScene_ < (int)scenes_.size() && scenes_[layerScene_].valid) {
+        auto& scL = scenes_[layerScene_];
+        if ((scL.meta.kind == SceneKind::MilkDrop || scL.meta.kind == SceneKind::MilkDrop2) && !scL.milkPreset) {
             EnsureMilkLoaded(layerScene_);
         }
         if (EnsureLayerTargets()) {
-            RenderScenePass(scenes_[layerScene_], slotLayer_, dt, sceneTimeLayer_, audio);
+            RenderScenePass(scL, slotLayer_, dt, sceneTimeLayer_, cfg.trailCalmness, audio);
             mashupActive = true;
         }
     }
 
-    // Pass 2: Native 4K Composite + Mashup Blend + CAS Sharpen + Filmic ToneMap + 4K Overlays
+    // Pass 2: Native 4K Composite + Mashup + MilkDrop 3 Live Symmetry/Palette + CAS + ACES + 4K Overlays
     ID3D11ShaderResourceView* nullSrvs[4] = { nullptr, nullptr, nullptr, nullptr };
     ctx_->PSSetShaderResources(0, 4, nullSrvs);
 
@@ -1401,15 +1455,11 @@ void Renderer::RenderFrame(float dt, const AudioSnapshot& audio, const AppConfig
     D3D11_MAPPED_SUBRESOURCE mapped{};
     if (SUCCEEDED(ctx_->Map(compositeCb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
         auto* cb = static_cast<CompositeCB*>(mapped.pData);
-        cb->uOutRes[0] = (float)outWidth_;
-        cb->uOutRes[1] = (float)outHeight_;
-        cb->uOutRes[2] = 1.0f / (float)outWidth_;
-        cb->uOutRes[3] = 1.0f / (float)outHeight_;
+        cb->uOutRes[0] = (float)outWidth_;  cb->uOutRes[1] = (float)outHeight_;
+        cb->uOutRes[2] = 1.0f / (float)outWidth_; cb->uOutRes[3] = 1.0f / (float)outHeight_;
 
-        cb->uInRes[0] = (float)inWidth_;
-        cb->uInRes[1] = (float)inHeight_;
-        cb->uInRes[2] = 1.0f / (float)inWidth_;
-        cb->uInRes[3] = 1.0f / (float)inHeight_;
+        cb->uInRes[0] = (float)inWidth_;    cb->uInRes[1] = (float)inHeight_;
+        cb->uInRes[2] = 1.0f / (float)inWidth_; cb->uInRes[3] = 1.0f / (float)inHeight_;
 
         cb->uParams[0] = transT;
         cb->uParams[1] = (float)transitionMode_;
@@ -1421,15 +1471,18 @@ void Renderer::RenderFrame(float dt, const AudioSnapshot& audio, const AppConfig
         cb->uOverlay[2] = audio.beat;
         cb->uOverlay[3] = audio.vol;
 
-        cb->uBands[0] = audio.bass;
-        cb->uBands[1] = audio.mid;
-        cb->uBands[2] = audio.treb;
-        cb->uBands[3] = audio.centroid;
+        cb->uBands[0] = audio.bass; cb->uBands[1] = audio.mid;
+        cb->uBands[2] = audio.treb; cb->uBands[3] = audio.centroid;
 
         cb->uMashup[0] = mashupActive ? 1.0f : 0.0f;
-        cb->uMashup[1] = (float)(int)cfg.mashupBlend;
-        cb->uMashup[2] = std::clamp(cfg.mashupMix, 0.0f, 1.0f);
+        cb->uMashup[1] = (float)(int)effectiveBlend;
+        cb->uMashup[2] = std::clamp(effectiveMix, 0.0f, 1.0f);
         cb->uMashup[3] = 0.0f;
+
+        cb->uFx[0] = (float)(int)cfg.paletteMode;
+        cb->uFx[1] = (float)(int)cfg.symmetryMode;
+        cb->uFx[2] = std::clamp(cfg.trailCalmness, 0.6f, 1.0f);
+        cb->uFx[3] = 0.0f;
         ctx_->Unmap(compositeCb_.Get(), 0);
     }
 
@@ -1449,6 +1502,11 @@ void Renderer::RenderFrame(float dt, const AudioSnapshot& audio, const AppConfig
     ctx_->PSSetSamplers(0, 1, samps);
     ctx_->Draw(3, 0);
 
+    // Optional Native-4K Crisp Floating Sprites
+    if (cfg.spriteMode == SpriteMode::CrispFloat) {
+        sprites_.Render(ctx_.Get(), fullscreenVs_.Get(), samplerClamp_.Get(), outWidth_, outHeight_, audio, cfg);
+    }
+
     outStats.fps = (emaFrameMs_ > 0.1f) ? (1000.0f / emaFrameMs_) : 60.0f;
     outStats.frameMs = emaFrameMs_;
     outStats.outputWidth = outWidth_;
@@ -1463,7 +1521,9 @@ void Renderer::RenderFrame(float dt, const AudioSnapshot& audio, const AppConfig
         outStats.currentSceneName = scenes_[shownIdx].meta.name;
         outStats.currentSceneCategory = scenes_[shownIdx].meta.category;
     }
-    if (mashupActive && layerScene_ >= 0 && layerScene_ < (int)scenes_.size()) {
+    if (activeIsMilk2) {
+        outStats.layerSceneName = "MILK2 LAYER B";
+    } else if (mashupActive && layerScene_ >= 0 && layerScene_ < (int)scenes_.size()) {
         outStats.layerSceneName = scenes_[layerScene_].meta.name;
     } else {
         outStats.layerSceneName.clear();
@@ -1480,13 +1540,14 @@ void Renderer::RenderFrame(float dt, const AudioSnapshot& audio, const AppConfig
     if (cfg.showHud && hudTimer_ > 0.0f) {
         hudTimer_ = (std::max)(0.0f, hudTimer_ - dt);
         hudAlpha = std::clamp(hudTimer_ / 0.7f, 0.0f, 1.0f);
+        if (hudTimer_ <= 0.01f) hudBanner_.clear();
     }
     if (hudAlpha > 0.01f) {
         RenderHud(outStats, cfg, hudAlpha);
     }
 
     UINT syncInterval = cfg.vsync ? 1 : 0;
-    UINT presentFlags = (!cfg.vsync && allowTearing_) ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
+    UINT presentFlags = (!cfg.vsync && allowTearing_) ? DXGI_PRESENT_ALLOW_TEARING : 0;
     swapChain_->Present(syncInterval, presentFlags);
 }
 

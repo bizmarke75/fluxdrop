@@ -38,25 +38,12 @@ std::string ToLowerAscii(std::string s) {
 class ExprParser {
 public:
     explicit ExprParser(const std::string& src) : s_(src) {}
-
-    std::shared_ptr<MilkExprNode> ParseExpr() {
-        return ParseAddSub();
-    }
+    std::shared_ptr<MilkExprNode> ParseExpr() { return ParseAddSub(); }
 
 private:
-    void SkipWs() {
-        while (pos_ < s_.size() && std::isspace((unsigned char)s_[pos_])) ++pos_;
-    }
-
-    char Peek() {
-        SkipWs();
-        return (pos_ < s_.size()) ? s_[pos_] : '\0';
-    }
-
-    bool Match(char c) {
-        if (Peek() == c) { ++pos_; return true; }
-        return false;
-    }
+    void SkipWs() { while (pos_ < s_.size() && std::isspace((unsigned char)s_[pos_])) ++pos_; }
+    char Peek() { SkipWs(); return (pos_ < s_.size()) ? s_[pos_] : '\0'; }
+    bool Match(char c) { if (Peek() == c) { ++pos_; return true; } return false; }
 
     std::shared_ptr<MilkExprNode> ParseAddSub() {
         auto lhs = ParseMulDiv();
@@ -66,9 +53,7 @@ private:
                 ++pos_;
                 auto rhs = ParseMulDiv();
                 auto n = std::make_shared<MilkExprNode>();
-                n->kind = MilkExprNode::Kind::Binary;
-                n->op = c;
-                n->args = { lhs, rhs };
+                n->kind = MilkExprNode::Kind::Binary; n->op = c; n->args = { lhs, rhs };
                 lhs = n;
             } else break;
         }
@@ -83,9 +68,7 @@ private:
                 ++pos_;
                 auto rhs = ParsePow();
                 auto n = std::make_shared<MilkExprNode>();
-                n->kind = MilkExprNode::Kind::Binary;
-                n->op = c;
-                n->args = { lhs, rhs };
+                n->kind = MilkExprNode::Kind::Binary; n->op = c; n->args = { lhs, rhs };
                 lhs = n;
             } else break;
         }
@@ -97,9 +80,7 @@ private:
         if (Match('^')) {
             auto rhs = ParseUnary();
             auto n = std::make_shared<MilkExprNode>();
-            n->kind = MilkExprNode::Kind::Binary;
-            n->op = '^';
-            n->args = { lhs, rhs };
+            n->kind = MilkExprNode::Kind::Binary; n->op = '^'; n->args = { lhs, rhs };
             return n;
         }
         return lhs;
@@ -110,19 +91,14 @@ private:
         if (c == '-') {
             ++pos_;
             auto n = std::make_shared<MilkExprNode>();
-            n->kind = MilkExprNode::Kind::UnaryNeg;
-            n->args = { ParseUnary() };
+            n->kind = MilkExprNode::Kind::UnaryNeg; n->args = { ParseUnary() };
             return n;
         }
-        if (c == '+') {
-            ++pos_;
-            return ParseUnary();
-        }
+        if (c == '+') { ++pos_; return ParseUnary(); }
         if (c == '!') {
             ++pos_;
             auto n = std::make_shared<MilkExprNode>();
-            n->kind = MilkExprNode::Kind::UnaryNot;
-            n->args = { ParseUnary() };
+            n->kind = MilkExprNode::Kind::UnaryNot; n->args = { ParseUnary() };
             return n;
         }
         return ParsePrimary();
@@ -135,7 +111,6 @@ private:
             Match(')');
             return e;
         }
-
         if (pos_ < s_.size() && (std::isdigit((unsigned char)s_[pos_]) || s_[pos_] == '.')) {
             size_t start = pos_;
             while (pos_ < s_.size() && (std::isdigit((unsigned char)s_[pos_]) || s_[pos_] == '.')) ++pos_;
@@ -149,16 +124,13 @@ private:
             try { n->numVal = std::stof(s_.substr(start, pos_ - start)); } catch (...) { n->numVal = 0.0f; }
             return n;
         }
-
         if (pos_ < s_.size() && (std::isalpha((unsigned char)s_[pos_]) || s_[pos_] == '_')) {
             size_t start = pos_;
             while (pos_ < s_.size() && (std::isalnum((unsigned char)s_[pos_]) || s_[pos_] == '_')) ++pos_;
             std::string ident = ToLowerAscii(s_.substr(start, pos_ - start));
-
             if (Match('(')) {
                 auto n = std::make_shared<MilkExprNode>();
-                n->kind = MilkExprNode::Kind::Call;
-                n->name = ident;
+                n->kind = MilkExprNode::Kind::Call; n->name = ident;
                 if (!Match(')')) {
                     while (true) {
                         n->args.push_back(ParseExpr());
@@ -168,16 +140,12 @@ private:
                 }
                 return n;
             }
-
             auto n = std::make_shared<MilkExprNode>();
-            n->kind = MilkExprNode::Kind::Var;
-            n->name = ident;
+            n->kind = MilkExprNode::Kind::Var; n->name = ident;
             return n;
         }
-
         auto zero = std::make_shared<MilkExprNode>();
-        zero->kind = MilkExprNode::Kind::Number;
-        zero->numVal = 0.0f;
+        zero->kind = MilkExprNode::Kind::Number; zero->numVal = 0.0f;
         return zero;
     }
 
@@ -198,7 +166,6 @@ void ParseEquationBlock(const std::string& block, std::vector<MilkStatement>& ou
 
         size_t eq = stmtStr.find('=');
         if (eq == std::string::npos || eq == 0) continue;
-        // Avoid == comparison mistaken for assignment
         if (eq + 1 < stmtStr.size() && stmtStr[eq + 1] == '=') continue;
 
         std::string lhs = ToLowerAscii(TrimStr(stmtStr.substr(0, eq)));
@@ -207,25 +174,20 @@ void ParseEquationBlock(const std::string& block, std::vector<MilkStatement>& ou
 
         ExprParser parser(rhs);
         auto node = parser.ParseExpr();
-        if (node) {
-            outStmts.push_back({ lhs, node });
-        }
+        if (node) outStmts.push_back({ lhs, node });
     }
 }
 
 float EvalNode(const MilkExprNode* n, const std::unordered_map<std::string, float>& vars) {
     if (!n) return 0.0f;
     switch (n->kind) {
-        case MilkExprNode::Kind::Number:
-            return n->numVal;
+        case MilkExprNode::Kind::Number: return n->numVal;
         case MilkExprNode::Kind::Var: {
             auto it = vars.find(n->name);
             return (it != vars.end()) ? it->second : 0.0f;
         }
-        case MilkExprNode::Kind::UnaryNeg:
-            return -EvalNode(n->args[0].get(), vars);
-        case MilkExprNode::Kind::UnaryNot:
-            return (std::fabs(EvalNode(n->args[0].get(), vars)) < 1e-6f) ? 1.0f : 0.0f;
+        case MilkExprNode::Kind::UnaryNeg: return -EvalNode(n->args[0].get(), vars);
+        case MilkExprNode::Kind::UnaryNot: return (std::fabs(EvalNode(n->args[0].get(), vars)) < 1e-6f) ? 1.0f : 0.0f;
         case MilkExprNode::Kind::Binary: {
             float a = EvalNode(n->args[0].get(), vars);
             float b = EvalNode(n->args[1].get(), vars);
@@ -285,54 +247,18 @@ float EvalNode(const MilkExprNode* n, const std::unordered_map<std::string, floa
     return 0.0f;
 }
 
-float SafeF(const std::string& v, float fallback) {
-    try { return std::stof(v); } catch (...) { return fallback; }
-}
+float SafeF(const std::string& v, float fallback) { try { return std::stof(v); } catch (...) { return fallback; } }
+int SafeI(const std::string& v, int fallback) { try { return std::stoi(v); } catch (...) { return fallback; } }
 
-int SafeI(const std::string& v, int fallback) {
-    try { return std::stoi(v); } catch (...) { return fallback; }
-}
-
-} // namespace
-
-bool MilkEngine::LoadPresetFile(const std::wstring& path, MilkPreset& outPreset, std::string& outErr) {
-    std::ifstream in(path);
-    if (!in) {
-        outErr = "Could not open .milk file";
-        return false;
-    }
-
-    outPreset = MilkPreset{};
-    outPreset.path = path;
-    size_t slash = path.find_last_of(L"\\/");
-    std::wstring wfn = (slash != std::wstring::npos) ? path.substr(slash + 1) : path;
-    outPreset.filename = WideToUtf8(wfn);
-
-    // Strip .milk extension for display name
-    std::string disp = outPreset.filename;
-    size_t dot = disp.rfind('.');
-    if (dot != std::string::npos) disp = disp.substr(0, dot);
-    // Replace underscores with spaces for clean HUD display
-    for (char& c : disp) if (c == '_') c = ' ';
-    outPreset.name = disp;
-
-    WIN32_FILE_ATTRIBUTE_DATA fad{};
-    if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fad)) {
-        outPreset.lastWriteTime = fad.ftLastWriteTime;
-    }
-
-    std::string line;
+void ParseSectionLines(const std::vector<std::string>& lines, MilkPreset& outPreset) {
     std::string initAccum, frameAccum;
+    std::array<std::string, 4> shapeFrameAccum{};
+    std::array<std::string, 4> waveFrameAccum{};
 
-    while (std::getline(in, line)) {
-        line = TrimStr(line);
+    for (const auto& raw : lines) {
+        std::string line = TrimStr(raw);
         if (line.empty() || line[0] == '[' || line[0] == ';') continue;
-
-        // Optional custom @name comment header
-        if (line.rfind("// @name", 0) == 0) {
-            outPreset.name = TrimStr(line.substr(8));
-            continue;
-        }
+        if (line.rfind("// @name", 0) == 0) { outPreset.name = TrimStr(line.substr(8)); continue; }
         if (line.rfind("//", 0) == 0) continue;
 
         size_t eq = line.find('=');
@@ -341,17 +267,31 @@ bool MilkEngine::LoadPresetFile(const std::wstring& path, MilkPreset& outPreset,
         std::string key = TrimStr(line.substr(0, eq));
         std::string val = TrimStr(line.substr(eq + 1));
 
-        // Equation lines
-        if (key.rfind("per_frame_init_", 0) == 0) {
-            initAccum += val + ";";
-            continue;
-        }
-        if (key.rfind("per_frame_", 0) == 0) {
-            frameAccum += val + ";";
+        if (key.rfind("per_frame_init_", 0) == 0) { initAccum += val + ";"; continue; }
+        if (key.rfind("per_frame_", 0) == 0) { frameAccum += val + ";"; continue; }
+        if (key.rfind("warp_", 0) == 0 || key.rfind("comp_", 0) == 0) {
+            outPreset.hasCustomShaders = true;
             continue;
         }
 
-        // Custom shapes shapecode_0_..shapecode_3_
+        // shape_0_per_frame1=...
+        if (key.rfind("shape_", 0) == 0 && key.size() > 17 && key[7] == '_') {
+            int idx = key[6] - '0';
+            if (idx >= 0 && idx < 4 && key.find("per_frame") != std::string::npos) {
+                shapeFrameAccum[idx] += val + ";";
+                continue;
+            }
+        }
+        // wave_0_per_frame1=...
+        if (key.rfind("wave_", 0) == 0 && key.size() > 16 && key[6] == '_') {
+            int idx = key[5] - '0';
+            if (idx >= 0 && idx < 4 && key.find("per_frame") != std::string::npos) {
+                waveFrameAccum[idx] += val + ";";
+                continue;
+            }
+        }
+
+        // Custom shapes shapecode_0_..3_
         if (key.rfind("shapecode_", 0) == 0 && key.size() > 12) {
             int idx = key[10] - '0';
             if (idx >= 0 && idx < 4 && key[11] == '_') {
@@ -373,16 +313,30 @@ bool MilkEngine::LoadPresetFile(const std::wstring& path, MilkPreset& outPreset,
                 else if (prop == "g2") sh.g2 = SafeF(val, 1.0f);
                 else if (prop == "b2") sh.b2 = SafeF(val, 0.0f);
                 else if (prop == "a2") sh.a2 = SafeF(val, 0.0f);
-                else if (prop == "border_r") sh.borderR = SafeF(val, 1.0f);
-                else if (prop == "border_g") sh.borderG = SafeF(val, 1.0f);
-                else if (prop == "border_b") sh.borderB = SafeF(val, 1.0f);
-                else if (prop == "border_a") sh.borderA = SafeF(val, 0.1f);
+                continue;
+            }
+        }
+
+        // Custom waves wavecode_0_..3_
+        if (key.rfind("wavecode_", 0) == 0 && key.size() > 11) {
+            int idx = key[9] - '0';
+            if (idx >= 0 && idx < 4 && key[10] == '_') {
+                std::string prop = key.substr(11);
+                auto& cw = outPreset.customWaves[idx];
+                if (prop == "enabled") cw.enabled = (SafeI(val, 0) != 0);
+                else if (prop == "bSpectrum") cw.spectrum = (SafeI(val, 0) != 0);
+                else if (prop == "bAdditive") cw.additive = (SafeI(val, 0) != 0);
+                else if (prop == "scaling") cw.scaling = std::clamp(SafeF(val, 1.0f), 0.1f, 4.0f);
+                else if (prop == "r") cw.r = SafeF(val, 0.5f);
+                else if (prop == "g") cw.g = SafeF(val, 0.8f);
+                else if (prop == "b") cw.b = SafeF(val, 1.0f);
+                else if (prop == "a") cw.a = SafeF(val, 0.85f);
                 continue;
             }
         }
 
         // Standard MilkDrop preset keys
-        if (key == "fDecay" || key == "decay") outPreset.fDecay = std::clamp(SafeF(val, 0.96f), 0.5f, 0.995f);
+        if (key == "fDecay" || key == "decay") outPreset.fDecay = std::clamp(SafeF(val, 0.945f), 0.5f, 0.992f);
         else if (key == "fGammaAdj") outPreset.fGammaAdj = std::clamp(SafeF(val, 1.8f), 0.5f, 4.0f);
         else if (key == "fVideoEchoZoom") outPreset.fVideoEchoZoom = std::clamp(SafeF(val, 1.02f), 0.2f, 4.0f);
         else if (key == "fVideoEchoAlpha") outPreset.fVideoEchoAlpha = std::clamp(SafeF(val, 0.0f), 0.0f, 1.0f);
@@ -426,7 +380,75 @@ bool MilkEngine::LoadPresetFile(const std::wstring& path, MilkPreset& outPreset,
 
     ParseEquationBlock(initAccum, outPreset.initStmts);
     ParseEquationBlock(frameAccum, outPreset.perFrameStmts);
+    for (int i = 0; i < 4; ++i) {
+        ParseEquationBlock(shapeFrameAccum[i], outPreset.shapes[i].perFrameStmts);
+        ParseEquationBlock(waveFrameAccum[i], outPreset.customWaves[i].perFrameStmts);
+    }
+}
+
+void InitPresetMetadata(const std::wstring& path, MilkPreset& p) {
+    p = MilkPreset{};
+    p.path = path;
+    size_t slash = path.find_last_of(L"\\/");
+    std::wstring wfn = (slash != std::wstring::npos) ? path.substr(slash + 1) : path;
+    p.filename = WideToUtf8(wfn);
+    std::string disp = p.filename;
+    size_t dot = disp.rfind('.');
+    if (dot != std::string::npos) disp = disp.substr(0, dot);
+    for (char& c : disp) if (c == '_') c = ' ';
+    p.name = disp;
+
+    WIN32_FILE_ATTRIBUTE_DATA fad{};
+    if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fad)) {
+        p.lastWriteTime = fad.ftLastWriteTime;
+    }
+}
+
+} // namespace
+
+bool MilkEngine::LoadPresetFile(const std::wstring& path, MilkPreset& outPreset, std::string& outErr) {
+    std::ifstream in(path);
+    if (!in) { outErr = "Could not open .milk file"; return false; }
+
+    InitPresetMetadata(path, outPreset);
+    std::vector<std::string> lines;
+    std::string line;
+    while (std::getline(in, line)) lines.push_back(std::move(line));
+
+    ParseSectionLines(lines, outPreset);
     ResetPresetState(outPreset);
+    return true;
+}
+
+bool MilkEngine::LoadMilk2File(const std::wstring& path, MilkPreset& outA, MilkPreset& outB,
+                               BlendMode& outBlend, std::string& outErr) {
+    std::ifstream in(path);
+    if (!in) { outErr = "Could not open .milk2 file"; return false; }
+
+    InitPresetMetadata(path, outA);
+    InitPresetMetadata(path, outB);
+    outBlend = BlendMode::Screen;
+
+    std::vector<std::string> linesA, linesB;
+    int curSection = 0; // 0 = header/A, 1 = B
+    std::string line;
+    while (std::getline(in, line)) {
+        std::string t = TrimStr(line);
+        if (t == "[preset01]" || t == "[PRESET01]") { curSection = 1; continue; }
+        if (t == "[preset00]" || t == "[PRESET00]") { curSection = 0; continue; }
+        if (t.rfind("blend_pattern=", 0) == 0 || t.rfind("nMixType=", 0) == 0) {
+            int bp = SafeI(t.substr(t.find('=') + 1), 0);
+            outBlend = static_cast<BlendMode>(std::abs(bp) % (int)BlendMode::Count);
+        }
+        if (curSection == 0) linesA.push_back(std::move(line));
+        else linesB.push_back(std::move(line));
+    }
+
+    ParseSectionLines(linesA, outA);
+    if (!linesB.empty()) ParseSectionLines(linesB, outB);
+    else ParseSectionLines(linesA, outB);
+    ResetPresetState(outA);
+    ResetPresetState(outB);
     return true;
 }
 
@@ -436,17 +458,21 @@ void MilkEngine::ResetPresetState(MilkPreset& preset) {
 }
 
 void MilkEngine::EvaluateFrame(MilkPreset& preset, float time, float fps, float frame,
-                               const AudioSnapshot& audio, MilkGpuParams& outGpu) {
+                               float trailCalmness, const AudioSnapshot& audio, MilkGpuParams& outGpu) {
     auto& v = preset.vars;
 
-    // Seed built-in per-frame inputs (MilkDrop standard variable names)
+    // Seed authentic MilkDrop audio inputs (1.0 = steady groove, 1.8..2.8 = big bass hits!)
+    float mBass = audio.hasSignal ? (0.35f + audio.bass * 1.25f) : (0.45f + 0.15f * std::sin(time * 0.8f));
+    float mMid  = audio.hasSignal ? (0.35f + audio.mid  * 1.20f) : (0.45f + 0.12f * std::cos(time * 0.6f));
+    float mTreb = audio.hasSignal ? (0.30f + audio.treb * 1.20f) : (0.40f + 0.10f * std::sin(time * 1.1f));
+
     v["time"] = time;
     v["fps"] = (std::max)(15.0f, fps);
     v["frame"] = frame;
     v["progress"] = std::fmod(time / 30.0f, 1.0f);
-    v["bass"] = audio.bass;
-    v["mid"] = audio.mid;
-    v["treb"] = audio.treb;
+    v["bass"] = mBass;
+    v["mid"] = mMid;
+    v["treb"] = mTreb;
     v["bass_att"] = audio.bassAtt;
     v["mid_att"] = audio.midAtt;
     v["treb_att"] = audio.trebAtt;
@@ -454,7 +480,7 @@ void MilkEngine::EvaluateFrame(MilkPreset& preset, float time, float fps, float 
     v["beat"] = audio.beat;
     v["pi"] = kPi;
 
-    // Reset preset frame defaults before running equations (authentic MilkDrop semantics)
+    // Reset preset frame defaults
     v["zoom"] = preset.zoom;
     v["rot"] = preset.rot;
     v["cx"] = preset.cx;
@@ -474,15 +500,9 @@ void MilkEngine::EvaluateFrame(MilkPreset& preset, float time, float fps, float 
     v["wave_mystery"] = preset.fWaveParam;
     v["wave_mode"] = (float)preset.nWaveMode;
     v["ob_size"] = preset.obSize;
-    v["ob_r"] = preset.obR;
-    v["ob_g"] = preset.obG;
-    v["ob_b"] = preset.obB;
-    v["ob_a"] = preset.obA;
+    v["ob_r"] = preset.obR; v["ob_g"] = preset.obG; v["ob_b"] = preset.obB; v["ob_a"] = preset.obA;
     v["ib_size"] = preset.ibSize;
-    v["ib_r"] = preset.ibR;
-    v["ib_g"] = preset.ibG;
-    v["ib_b"] = preset.ibB;
-    v["ib_a"] = preset.ibA;
+    v["ib_r"] = preset.ibR; v["ib_g"] = preset.ibG; v["ib_b"] = preset.ibB; v["ib_a"] = preset.ibA;
     v["echo_zoom"] = preset.fVideoEchoZoom;
     v["echo_alpha"] = preset.fVideoEchoAlpha;
     v["echo_orient"] = (float)preset.nVideoEchoOrientation;
@@ -500,36 +520,74 @@ void MilkEngine::EvaluateFrame(MilkPreset& preset, float time, float fps, float 
         if (std::isfinite(res)) v[st.targetVar] = res;
     }
 
-    // Pack into GPU constant buffer with safe bounds so wild presets never produce NaN/blackouts
-    outGpu.motion[0] = std::clamp(v["zoom"], 0.65f, 1.45f);
-    outGpu.motion[1] = std::clamp(v["rot"], -0.6f, 0.6f);
-    outGpu.motion[2] = std::clamp(v["dx"], -0.25f, 0.25f);
-    outGpu.motion[3] = std::clamp(v["dy"], -0.25f, 0.25f);
+    // Check if preset actually has visible audio emitters (main wave, custom waves, or custom shapes)
+    int activeCustomWaves = 0;
+    for (int i = 0; i < 4; ++i) {
+        const auto& cw = preset.customWaves[i];
+        if (cw.enabled && cw.a > 0.01f) ++activeCustomWaves;
+    }
+    int activeShapes = 0;
+    for (int i = 0; i < 4; ++i) {
+        if (preset.shapes[i].enabled && preset.shapes[i].a > 0.01f) ++activeShapes;
+    }
 
-    outGpu.center[0] = std::clamp(v["cx"], 0.0f, 1.0f);
-    outGpu.center[1] = std::clamp(v["cy"], 0.0f, 1.0f);
-    outGpu.center[2] = std::clamp(v["sx"], 0.5f, 1.8f);
-    outGpu.center[3] = std::clamp(v["sy"], 0.5f, 1.8f);
+    // Music-Reactivity Guarantee: many MilkDrop 2/3 presets set fWaveAlpha=0 and relied on DX9 HLSL comp_ shaders.
+    // Synthesize a clean, tasteful music-driven wave & subtle bass zoom so NO preset ever sits dead or ignores music!
+    float finalWaveA = v["wave_a"];
+    float finalZoom = v["zoom"];
+    float finalRot = v["rot"];
+    if (finalWaveA < 0.08f && activeCustomWaves == 0) {
+        finalWaveA = 0.72f + audio.beat * 0.35f;
+        // Derive clean musical colors if preset left wave colors near black
+        if (v["wave_r"] + v["wave_g"] + v["wave_b"] < 0.25f) {
+            v["wave_r"] = 0.45f + 0.45f * std::sin(time * 0.45f + audio.bass);
+            v["wave_g"] = 0.55f + 0.40f * std::sin(time * 0.37f + 2.1f);
+            v["wave_b"] = 0.75f + 0.25f * std::cos(time * 0.51f + 4.2f);
+        }
+    }
+    // Add subtle unmistakable bass breathing when a preset's equations left zoom completely static
+    if (std::fabs(finalZoom - 1.0f) < 0.004f) {
+        finalZoom = 1.012f + audio.bass * 0.028f + audio.beat * 0.022f;
+    } else if (audio.hasSignal) {
+        finalZoom += audio.beat * 0.014f;
+    }
+    if (std::fabs(finalRot) < 0.001f && audio.hasSignal) {
+        finalRot = 0.010f * std::sin(time * 0.45f) * (0.4f + audio.mid);
+    }
 
-    outGpu.warp[0] = std::clamp(v["warp"], 0.0f, 2.5f);
-    outGpu.warp[1] = std::clamp(preset.fWarpAnimSpeed, 0.1f, 5.0f);
-    outGpu.warp[2] = std::clamp(preset.fWarpScale, 0.25f, 6.0f);
-    outGpu.warp[3] = std::clamp(v["decay"], 0.72f, 0.992f);
+    // Apply user Trail Calmness control (keeps visuals clean & uncluttered instead of noisy soup)
+    float calmFactor = std::clamp(trailCalmness, 0.60f, 1.0f);
+    float tunedDecay = std::clamp(v["decay"], 0.72f, 0.965f) * (0.83f + 0.17f * calmFactor);
 
-    outGpu.echo[0] = std::clamp(v["echo_zoom"], 0.5f, 2.5f);
-    outGpu.echo[1] = std::clamp(v["echo_alpha"], 0.0f, 0.75f);
+    outGpu.motion[0] = std::clamp(finalZoom, 0.72f, 1.38f);
+    outGpu.motion[1] = std::clamp(finalRot, -0.45f, 0.45f);
+    outGpu.motion[2] = std::clamp(v["dx"], -0.18f, 0.18f);
+    outGpu.motion[3] = std::clamp(v["dy"], -0.18f, 0.18f);
+
+    outGpu.center[0] = std::clamp(v["cx"], 0.1f, 0.9f);
+    outGpu.center[1] = std::clamp(v["cy"], 0.1f, 0.9f);
+    outGpu.center[2] = std::clamp(v["sx"], 0.65f, 1.55f);
+    outGpu.center[3] = std::clamp(v["sy"], 0.65f, 1.55f);
+
+    outGpu.warp[0] = std::clamp(v["warp"], 0.0f, 1.8f);
+    outGpu.warp[1] = std::clamp(preset.fWarpAnimSpeed, 0.1f, 4.0f);
+    outGpu.warp[2] = std::clamp(preset.fWarpScale, 0.25f, 5.0f);
+    outGpu.warp[3] = std::clamp(tunedDecay, 0.68f, 0.955f);
+
+    outGpu.echo[0] = std::clamp(v["echo_zoom"], 0.55f, 2.2f);
+    outGpu.echo[1] = std::clamp(v["echo_alpha"], 0.0f, 0.62f);
     outGpu.echo[2] = std::fmod(std::fabs(v["echo_orient"]), 4.0f);
-    outGpu.echo[3] = std::clamp(preset.fGammaAdj, 0.7f, 2.6f);
+    outGpu.echo[3] = std::clamp(preset.fGammaAdj, 0.75f, 2.2f);
 
-    outGpu.waveCol[0] = std::clamp(v["wave_r"], 0.0f, 1.5f);
-    outGpu.waveCol[1] = std::clamp(v["wave_g"], 0.0f, 1.5f);
-    outGpu.waveCol[2] = std::clamp(v["wave_b"], 0.0f, 1.5f);
-    outGpu.waveCol[3] = std::clamp(v["wave_a"], 0.0f, 1.6f);
+    outGpu.waveCol[0] = std::clamp(v["wave_r"], 0.0f, 1.4f);
+    outGpu.waveCol[1] = std::clamp(v["wave_g"], 0.0f, 1.4f);
+    outGpu.waveCol[2] = std::clamp(v["wave_b"], 0.0f, 1.4f);
+    outGpu.waveCol[3] = std::clamp(finalWaveA, 0.0f, 1.35f);
 
     outGpu.waveCfg[0] = std::fmod(std::fabs(v["wave_mode"]), 8.0f);
-    outGpu.waveCfg[1] = std::clamp(preset.fWaveScale, 0.15f, 3.5f);
-    outGpu.waveCfg[2] = std::clamp(v["wave_x"], 0.05f, 0.95f);
-    outGpu.waveCfg[3] = std::clamp(v["wave_y"], 0.05f, 0.95f);
+    outGpu.waveCfg[1] = std::clamp(preset.fWaveScale, 0.2f, 3.0f);
+    outGpu.waveCfg[2] = std::clamp(v["wave_x"], 0.1f, 0.9f);
+    outGpu.waveCfg[3] = std::clamp(v["wave_y"], 0.1f, 0.9f);
 
     outGpu.flags[0] = std::clamp(v["wave_mystery"], -1.0f, 1.0f);
     outGpu.flags[1] = preset.bDarkenCenter ? 1.0f : 0.0f;
@@ -539,34 +597,76 @@ void MilkEngine::EvaluateFrame(MilkPreset& preset, float time, float fps, float 
     outGpu.borderO[0] = std::clamp(v["ob_r"], 0.0f, 1.0f);
     outGpu.borderO[1] = std::clamp(v["ob_g"], 0.0f, 1.0f);
     outGpu.borderO[2] = std::clamp(v["ob_b"], 0.0f, 1.0f);
-    outGpu.borderO[3] = std::clamp(v["ob_size"] * v["ob_a"], 0.0f, 0.25f);
+    outGpu.borderO[3] = std::clamp(v["ob_size"] * v["ob_a"], 0.0f, 0.16f);
 
     outGpu.borderI[0] = std::clamp(v["ib_r"], 0.0f, 1.0f);
     outGpu.borderI[1] = std::clamp(v["ib_g"], 0.0f, 1.0f);
     outGpu.borderI[2] = std::clamp(v["ib_b"], 0.0f, 1.0f);
-    outGpu.borderI[3] = std::clamp(v["ib_size"] * v["ib_a"], 0.0f, 0.25f);
+    outGpu.borderI[3] = std::clamp(v["ib_size"] * v["ib_a"], 0.0f, 0.16f);
 
+    // Evaluate Custom Shapes (+ their shape_N_per_frame equations!)
     for (int i = 0; i < 4; ++i) {
         const auto& sh = preset.shapes[i];
-        if (sh.enabled && sh.a > 0.01f) {
-            float beatBoost = 1.0f + audio.bass * 0.22f + audio.beat * 0.18f;
-            outGpu.shapePos[i][0] = sh.x;
-            outGpu.shapePos[i][1] = sh.y;
-            outGpu.shapePos[i][2] = sh.rad * beatBoost;
-            outGpu.shapePos[i][3] = sh.ang + time * (0.4f + i * 0.18f);
-            outGpu.shapeCol[i][0] = sh.r;
-            outGpu.shapeCol[i][1] = sh.g;
-            outGpu.shapeCol[i][2] = sh.b;
-            outGpu.shapeCol[i][3] = sh.a;
-            outGpu.shapeCol2[i][0] = sh.r2;
-            outGpu.shapeCol2[i][1] = sh.g2;
-            outGpu.shapeCol2[i][2] = sh.b2;
-            outGpu.shapeCol2[i][3] = (float)sh.sides;
-        } else {
-            outGpu.shapePos[i][2] = 0.0f;
-            outGpu.shapeCol[i][3] = 0.0f;
+        if (sh.enabled) {
+            std::unordered_map<std::string, float> sv = v;
+            sv["x"] = sh.x; sv["y"] = sh.y; sv["rad"] = sh.rad; sv["ang"] = sh.ang;
+            sv["r"] = sh.r; sv["g"] = sh.g; sv["b"] = sh.b; sv["a"] = sh.a;
+            sv["r2"] = sh.r2; sv["g2"] = sh.g2; sv["b2"] = sh.b2; sv["a2"] = sh.a2;
+            sv["sides"] = (float)sh.sides;
+            for (const auto& st : sh.perFrameStmts) {
+                float res = EvalNode(st.expr.get(), sv);
+                if (std::isfinite(res)) sv[st.targetVar] = res;
+            }
+            float a = std::clamp(sv["a"], 0.0f, 1.0f);
+            float rad = std::clamp(sv["rad"], 0.0f, 0.85f) * (1.0f + audio.bass * 0.24f + audio.beat * 0.18f);
+            if (a > 0.01f && rad > 0.005f) {
+                outGpu.shapePos[i][0] = std::clamp(sv["x"], 0.05f, 0.95f);
+                outGpu.shapePos[i][1] = std::clamp(sv["y"], 0.05f, 0.95f);
+                outGpu.shapePos[i][2] = rad;
+                outGpu.shapePos[i][3] = sv["ang"] + time * (0.3f + i * 0.15f);
+                outGpu.shapeCol[i][0] = std::clamp(sv["r"], 0.0f, 1.2f);
+                outGpu.shapeCol[i][1] = std::clamp(sv["g"], 0.0f, 1.2f);
+                outGpu.shapeCol[i][2] = std::clamp(sv["b"], 0.0f, 1.2f);
+                outGpu.shapeCol[i][3] = a * 0.8f;
+                outGpu.shapeCol2[i][0] = std::clamp(sv["r2"], 0.0f, 1.2f);
+                outGpu.shapeCol2[i][1] = std::clamp(sv["g2"], 0.0f, 1.2f);
+                outGpu.shapeCol2[i][2] = std::clamp(sv["b2"], 0.0f, 1.2f);
+                outGpu.shapeCol2[i][3] = std::clamp(sv["sides"], 3.0f, 32.0f);
+                continue;
+            }
         }
+        outGpu.shapePos[i][2] = 0.0f;
+        outGpu.shapeCol[i][3] = 0.0f;
     }
+
+    // Evaluate Custom Waves (wavecode_0..3 + wave_N_per_frame equations!)
+    for (int i = 0; i < 4; ++i) {
+        const auto& cw = preset.customWaves[i];
+        if (cw.enabled) {
+            std::unordered_map<std::string, float> wv = v;
+            wv["r"] = cw.r; wv["g"] = cw.g; wv["b"] = cw.b; wv["a"] = cw.a;
+            wv["scaling"] = cw.scaling;
+            for (const auto& st : cw.perFrameStmts) {
+                float res = EvalNode(st.expr.get(), wv);
+                if (std::isfinite(res)) wv[st.targetVar] = res;
+            }
+            float a = std::clamp(wv["a"], 0.0f, 1.1f);
+            if (a > 0.01f) {
+                outGpu.cWaveCol[i][0] = std::clamp(wv["r"], 0.0f, 1.3f);
+                outGpu.cWaveCol[i][1] = std::clamp(wv["g"], 0.0f, 1.3f);
+                outGpu.cWaveCol[i][2] = std::clamp(wv["b"], 0.0f, 1.3f);
+                outGpu.cWaveCol[i][3] = a * 0.72f;
+                outGpu.cWaveCfg[i][0] = cw.spectrum ? 1.0f : 0.0f;
+                outGpu.cWaveCfg[i][1] = std::clamp(wv["scaling"], 0.25f, 2.5f);
+                outGpu.cWaveCfg[i][2] = (float)i * 0.25f;
+                outGpu.cWaveCfg[i][3] = ((float)i - 1.5f) * 0.14f;
+                continue;
+            }
+        }
+        outGpu.cWaveCol[i][3] = 0.0f;
+    }
+
+    (void)activeShapes;
 }
 
 } // namespace flux

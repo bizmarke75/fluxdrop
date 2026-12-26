@@ -12,7 +12,7 @@
 [![Binary Size](https://img.shields.io/badge/Binary-~660%20KB%20Zero--Deps-00C2FF?style=flat-square)](build.bat)
 [![License](https://img.shields.io/badge/License-MIT-A855F7?style=flat-square)](LICENSE)
 
-[**Download v1.0.0 ZIP (Win64 · 340 KB)**](https://github.com/bizmarke75/fluxdrop/releases/download/v1.0.0/FluxDrop-v1.0.0-win64.zip) · [**Project Page (GitHub Pages)**](https://bizmarke75.github.io/fluxdrop/) · [**Architecture Deep Dive**](docs/ARCHITECTURE.md) · [**Shader & Preset Guide**](docs/SHADERS_AND_PRESETS.md)
+[**Download v1.1.0 ZIP (Win64 · Portable)**](https://github.com/bizmarke75/fluxdrop/releases/download/v1.1.0/FluxDrop-v1.1.0-win64.zip) · [**Project Page (GitHub Pages)**](https://bizmarke75.github.io/fluxdrop/) · [**Architecture Deep Dive**](docs/ARCHITECTURE.md) · [**Shader & Preset Guide**](docs/SHADERS_AND_PRESETS.md)
 
 </div>
 
@@ -125,10 +125,12 @@ FluxDrop links **exclusively** against built-in Windows system libraries — no 
 | Hotkey | Action |
 |--------|--------|
 | `Space` / `→` / `←` | Next / Previous scene (smooth MilkDrop crossfade) |
-| `R` | Jump to a random scene |
-| `B` | Toggle **Plane9 Dual-Scene Mashup (Layer B)** ON / OFF |
-| `N` | Cycle **Layer B** scene |
-| `V` | Cycle **Mashup Blend Mode** (`Screen` / `Additive` / `Luma Key` / `Difference` / `Beat Pulse`) |
+| `R` | Jump to a random scene (respects Control Deck search/filter) |
+| `U` | **1-Click Random Double-Preset Mashup** (MilkDrop 3 style) |
+| `K` / `J` | Toggle **MilkDrop 3 Sprites** (`Off` / `Feedback Burn-In` / `4K Float`) · Cycle Sprite Style (`6` procedural + `sprites/*.png`) |
+| `P` / `Y` | Cycle **Live Color Palette** (`6` moods) · Cycle **Live Symmetry / Kaleidoscope** (`Off` / `Mirror` / `Quad` / `6x` / `8x`) |
+| `T` | Flash **Now-Playing Track Toast** (Spotify, YouTube Music, VLC, foobar2000, MusicBee, Winamp) |
+| `B` / `N` / `V` | Toggle **Layer B Mashup** · Cycle Layer B · Cycle Blend Mode |
 | `L` | Lock / unlock automatic scene cycling |
 | `F` / `Alt+Enter` / `Double-Click` | Toggle borderless fullscreen |
 | `M` | Throw visualizer between Laptop & 4K Samsung TV |
@@ -146,7 +148,7 @@ FluxDrop links **exclusively** against built-in Windows system libraries — no 
 ## Quick Download or Build from Source
 
 ### Option 1: Portable Windows x64 Release (Fastest)
-Download [**FluxDrop-v1.0.0-win64.zip**](https://github.com/bizmarke75/fluxdrop/releases/download/v1.0.0/FluxDrop-v1.0.0-win64.zip) (**~340 KB**, zero external runtime dependencies), extract the `FluxDrop` folder, start your music, and double-click `FluxDrop.exe`.
+Download [**FluxDrop-v1.1.0-win64.zip**](https://github.com/bizmarke75/fluxdrop/releases/download/v1.1.0/FluxDrop-v1.1.0-win64.zip) (**zero external runtime dependencies**), extract the `FluxDrop` folder, start your music, and double-click `FluxDrop.exe`. Drop custom PNG logos into `sprites/` or `.milk`/`.milk2` packs into `presets/` and press `F5`.
 
 ### Option 2: Build from Source & Self-Verify
 

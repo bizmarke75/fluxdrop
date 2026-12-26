@@ -359,15 +359,15 @@ void AudioEngine::ComputeFftAndFeatures(float dt, float sampleRate, AudioSnapsho
     if (!allowIdleBreath) hasLiveSignal = true;
     outSnapshot.hasSignal = hasLiveSignal;
 
-    // Gentle ambient drift when completely silent so TV visuals remain softly alive
+    // Gentle calm ambient drift when completely silent (clean & minimal, never busy)
     if (!hasLiveSignal && allowIdleBreath) {
         for (int i = 0; i < kFftSize; ++i) {
             float t = (float)i / sampleRate + idleTime_;
-            float breath = 0.5f + 0.5f * std::sin(idleTime_ * 0.75f);
-            raw[i] = 0.06f * (0.4f + 0.6f * breath) * (
-                std::sin(kTwoPi * 72.0f * t) * 0.65f +
-                std::sin(kTwoPi * 220.0f * t + std::sin(idleTime_ * 0.4f)) * 0.25f +
-                std::sin(kTwoPi * 660.0f * t) * 0.10f);
+            float breath = 0.5f + 0.5f * std::sin(idleTime_ * 0.55f);
+            raw[i] = 0.025f * (0.35f + 0.65f * breath) * (
+                std::sin(kTwoPi * 64.0f * t) * 0.70f +
+                std::sin(kTwoPi * 196.0f * t) * 0.22f +
+                std::sin(kTwoPi * 520.0f * t) * 0.08f);
         }
     }
 
@@ -463,35 +463,42 @@ void AudioEngine::ComputeFftAndFeatures(float dt, float sampleRate, AudioSnapsho
         }
     }
 
-    float rawBass = (bassCount > 0 ? bassSum / (float)bassCount : 0.0f) * 8.5f * sens;
-    float rawMid  = (midCount > 0 ? midSum / (float)midCount : 0.0f) * 11.5f * sens;
-    float rawTreb = (trebCount > 0 ? trebSum / (float)trebCount : 0.0f) * 15.0f * sens;
-    float rawVol  = rawBass * 0.45f + rawMid * 0.38f + rawTreb * 0.17f;
+    float rawBass = (bassCount > 0 ? bassSum / (float)bassCount : 0.0f) * 9.5f * sens;
+    float rawMid  = (midCount > 0 ? midSum / (float)midCount : 0.0f) * 12.5f * sens;
+    float rawTreb = (trebCount > 0 ? trebSum / (float)trebCount : 0.0f) * 16.5f * sens;
+    float rawVol  = rawBass * 0.48f + rawMid * 0.36f + rawTreb * 0.16f;
 
-    // Adaptive AGC peak follower so quiet tracks and loud masters both feel punchy
-    float peakInstant = (std::max)({rawBass, rawMid, rawTreb, 0.12f});
+    // Adaptive AGC peak follower with dynamic contrast preservation (quiet stays calm, drops punch hard!)
+    float peakInstant = (std::max)({rawBass, rawMid, rawTreb, 0.10f});
     if (peakInstant > peakAgc_) {
-        peakAgc_ += (peakInstant - peakAgc_) * (1.0f - std::exp(-dt * 8.0f));
+        peakAgc_ += (peakInstant - peakAgc_) * (1.0f - std::exp(-dt * 4.5f));
     } else {
-        peakAgc_ += (peakInstant - peakAgc_) * (1.0f - std::exp(-dt * 0.35f));
+        peakAgc_ += (peakInstant - peakAgc_) * (1.0f - std::exp(-dt * 0.28f));
     }
-    peakAgc_ = std::clamp(peakAgc_, 0.18f, 4.5f);
-    float agcScale = 1.0f / (0.35f + 0.65f * peakAgc_);
+    peakAgc_ = std::clamp(peakAgc_, 0.16f, 4.5f);
+    float agcScale = 1.0f / (0.28f + 0.72f * peakAgc_);
 
-    float nBass = std::clamp(rawBass * agcScale, 0.0f, 2.5f);
-    float nMid  = std::clamp(rawMid  * agcScale, 0.0f, 2.5f);
-    float nTreb = std::clamp(rawTreb * agcScale, 0.0f, 2.5f);
-    float nVol  = std::clamp(rawVol  * agcScale, 0.0f, 2.5f);
+    // Soft noise-floor expansion so beats pop clearly against quiet sections
+    auto expandDyn = [](float v) -> float {
+        float x = std::clamp(v, 0.0f, 2.8f);
+        if (x < 0.06f) return x * 0.35f;
+        return std::clamp(std::pow(x, 1.18f) * 1.08f, 0.0f, 2.8f);
+    };
 
-    // Fast attack, smooth decay envelopes
+    float nBass = expandDyn(rawBass * agcScale);
+    float nMid  = expandDyn(rawMid  * agcScale);
+    float nTreb = expandDyn(rawTreb * agcScale);
+    float nVol  = expandDyn(rawVol  * agcScale);
+
+    // Snappy attack, musical decay envelopes
     auto smoothBand = [dt](float& state, float target, float atk, float rel) {
         float rate = (target > state) ? atk : rel;
         state += (target - state) * (1.0f - std::exp(-dt * rate));
     };
-    smoothBand(bassSmooth_, nBass, 36.0f, 11.0f);
-    smoothBand(midSmooth_,  nMid,  32.0f, 12.0f);
-    smoothBand(trebSmooth_, nTreb, 42.0f, 16.0f);
-    smoothBand(volSmooth_,  nVol,  26.0f, 9.0f);
+    smoothBand(bassSmooth_, nBass, 46.0f, 12.5f);
+    smoothBand(midSmooth_,  nMid,  38.0f, 13.0f);
+    smoothBand(trebSmooth_, nTreb, 48.0f, 17.0f);
+    smoothBand(volSmooth_,  nVol,  30.0f, 10.0f);
 
     // Slow MilkDrop-style baseline averages for *_att ratios
     float avgAlpha = 1.0f - std::exp(-dt * 0.65f);

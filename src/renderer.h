@@ -2,6 +2,7 @@
 
 #include "common.h"
 #include "milk_engine.h"
+#include "sprite_engine.h"
 #include <d3d11.h>
 #include <dxgi1_5.h>
 #include <wrl/client.h>
@@ -15,6 +16,8 @@ struct SceneGpu {
     SceneMeta meta;
     ComPtr<ID3D11PixelShader> ps;
     std::shared_ptr<MilkPreset> milkPreset;
+    std::shared_ptr<MilkPreset> milkPresetB; // Used for .milk2 MilkDrop 3 double-presets
+    BlendMode milk2Blend = BlendMode::Screen;
     std::string lastError;
     bool valid = false;
 };
@@ -31,7 +34,7 @@ public:
     void Resize(int width, int height);
     void RenderFrame(float dt, const AudioSnapshot& audio, const AppConfig& cfg, RuntimeStats& outStats);
 
-    // Scene management (Native HLSL + Shadertoy .stoy/.glsl + MilkDrop .milk)
+    // Scene management (Native HLSL + Shadertoy .stoy/.glsl + MilkDrop .milk & .milk2)
     int LoadAllScenes();
     void CheckHotReload(float dt);
     void ForceReloadAll();
@@ -46,9 +49,15 @@ public:
     void PrevScene(float transitionSeconds);
     void RandomScene(float transitionSeconds);
 
-    // Plane9-style Dual-Scene Layering (Layer B)
+    // Plane9 / MilkDrop 3 Dual-Scene Layering & 1-Click Random Mashup
     void SetLayerScene(int index);
     void NextLayerScene();
+    void TriggerRandomMashup(AppConfig& cfg);
+
+    // MilkDrop 3 Sprites
+    int GetSpriteStyleCount() const { return sprites_.GetStyleCount(); }
+    std::string GetSpriteStyleName(int idx) const { return sprites_.GetStyleName(idx); }
+    void TriggerSpriteBurst(int styleIndex, const AudioSnapshot& audio) { sprites_.TriggerBurst(styleIndex, audio); }
 
     void FlashHud(const std::string& message = "", float seconds = 3.2f);
     std::string GetAdapterName() const { return adapterName_; }
@@ -71,6 +80,7 @@ private:
         float uOverlay[4];  // x=overlayMode, y=time, z=beat, w=vol
         float uBands[4];    // bass, mid, treb, centroid
         float uMashup[4];   // x=enabled, y=blendMode, z=mixAmount, w=0
+        float uFx[4];       // x=paletteMode, y=symmetryMode, z=trailCalmness, w=0
     };
 
     struct alignas(16) HudCB {
@@ -115,7 +125,8 @@ private:
 
     void UpdateAudioTexture(const AudioSnapshot& audio);
     void UpdateDynamicScale(float dt, const AppConfig& cfg);
-    void RenderScenePass(SceneGpu& scene, PingPong& target, float dt, float sceneTime, const AudioSnapshot& audio);
+    void RenderScenePass(SceneGpu& scene, PingPong& target, float dt, float sceneTime,
+                         float trailCalmness, const AudioSnapshot& audio, MilkPreset* overrideMilk = nullptr);
     void RenderHud(const RuntimeStats& stats, const AppConfig& cfg, float alpha);
     void DrawHudTextToBuffer(const std::string& line1, const std::string& line2, float bass, float mid, float treb, float beat);
 
@@ -141,7 +152,7 @@ private:
     ComPtr<ID3D11Texture2D> audioTex_;
     ComPtr<ID3D11ShaderResourceView> audioSrv_;
 
-    static constexpr int kHudW = 540;
+    static constexpr int kHudW = 580;
     static constexpr int kHudH = 56;
     ComPtr<ID3D11Texture2D> hudTex_;
     ComPtr<ID3D11ShaderResourceView> hudSrv_;
@@ -149,15 +160,18 @@ private:
 
     PingPong slotA_;
     PingPong slotB_;
-    PingPong slotLayer_; // Lazily allocated half-res buffer for Plane9 Mashup mode
+    PingPong slotLayer_;
+
+    SpriteEngine sprites_;
 
     std::wstring rootDir_;
     std::wstring scenesDir_;
     std::wstring shadertoyDir_;
     std::wstring presetsDir_;
+    std::wstring spritesDir_;
 
     std::vector<SceneGpu> scenes_;
-    std::vector<int> milkLruCache_; // Bounded LRU of parsed .milk ASTs (keeps RAM tiny for 10,000+ packs)
+    std::vector<int> milkLruCache_;
     int activeScene_ = 0;
     int nextScene_ = -1;
     int layerScene_ = 1;

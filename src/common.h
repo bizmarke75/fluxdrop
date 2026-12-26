@@ -40,10 +40,37 @@ enum class BlendMode : int {
     Count = 5
 };
 
+enum class PaletteMode : int {
+    Natural = 0,     // Original scene colors
+    DeepCyber = 1,   // Electric cyan / violet / deep void
+    CrimsonNoir = 2, // High-contrast obsidian / crimson / ember
+    SolarGold = 3,   // Warm amber / magenta / gold
+    EmeraldVoid = 4, // Deep teal / emerald neon
+    Monochrome = 5,  // Crisp minimalist silver & deep black
+    Count = 6
+};
+
+enum class SymmetryMode : int {
+    Off = 0,
+    MirrorX = 1,
+    MirrorQuad = 2,
+    Kaleido6 = 3,
+    Kaleido8 = 4,
+    Count = 5
+};
+
+enum class SpriteMode : int {
+    Off = 0,
+    FeedbackBurnIn = 1, // MilkDrop 3 style: sprites stamp into feedback trails!
+    CrispFloat = 2,     // Floating 4K glowing sprites over scene
+    Count = 3
+};
+
 enum class SceneKind : int {
     NativeHlsl = 0,
     Shadertoy = 1,
-    MilkDrop = 2
+    MilkDrop = 2,
+    MilkDrop2 = 3 // .milk2 MilkDrop 3 double-preset mashup!
 };
 
 struct MonitorInfo {
@@ -69,13 +96,13 @@ struct AudioSnapshot {
     float trebAtt = 1.0f;
     float volAtt = 1.0f;
 
-    float beat = 0.0f;         // 0..1 sharp decaying beat pulse
-    float beatPhase = 0.0f;    // 0..1 continuous rhythmic phase
-    float bpm = 120.0f;        // Estimated BPM
-    float centroid = 0.35f;    // Spectral brightness 0..1
-    float energyPeak = 0.0f;   // Peak envelope
-    bool beatTriggered = false; // True on the exact frame of a beat onset
-    bool hasSignal = false;    // True when real audio is playing
+    float beat = 0.0f;          // 0..1 sharp decaying beat pulse
+    float beatPhase = 0.0f;     // 0..1 continuous rhythmic phase
+    float bpm = 120.0f;         // Estimated BPM
+    float centroid = 0.35f;     // Spectral brightness 0..1
+    float energyPeak = 0.0f;    // Peak envelope
+    bool beatTriggered = false; // True on exact frame of beat onset
+    bool hasSignal = false;     // True when real audio is playing
 
     std::array<float, kAudioTexWidth> spectrum{};
     std::array<float, kAudioTexWidth> waveform{};
@@ -86,30 +113,40 @@ struct SceneMeta {
     std::wstring path;
     std::string filename;
     std::string name;
-    std::string category; // "FEEDBACK", "3D", "SHADERTOY", "MILK"
-    std::string accent;   // Visual theme tag
+    std::string category; // "FEEDBACK", "3D", "SHADERTOY", "MILK", "MILK2"
+    std::string accent;
     SceneKind kind = SceneKind::NativeHlsl;
-    float defaultDecay = 0.94f;
+    float defaultDecay = 0.92f;
     FILETIME lastWriteTime = {};
 };
 
 struct AppConfig {
     ScaleMode scaleMode = ScaleMode::AutoDRS;
-    OverlayMode overlayMode = OverlayMode::Waveform;
-    float sensitivity = 1.15f;
+    OverlayMode overlayMode = OverlayMode::Off; // Clean, uncluttered visuals by default (press O for 4K scope)
+    float sensitivity = 1.25f;
+    float trailCalmness = 0.88f; // 0.65 = crisp minimal, 1.00 = full long trails
     float transitionSeconds = 2.2f;
     float autoCycleSeconds = 30.0f;
     bool autoCycle = true;
     bool beatAutoSwitch = false;
     bool sceneLocked = false;
     bool showHud = true;
+    bool showNowPlaying = true;
     bool oledDeepBlack = true;
     bool vsync = true;
-    // Plane9-style Dual-Scene Mashup / Layering
+
+    // Plane9 / MilkDrop 3 Dual-Scene Mashup
     bool mashupEnabled = false;
     BlendMode mashupBlend = BlendMode::Screen;
-    float mashupMix = 0.65f;
-    int targetMonitorIndex = -1; // -1 = auto prefer 4K / secondary TV
+    float mashupMix = 0.60f;
+
+    // MilkDrop 3 Live FX & Sprites
+    PaletteMode paletteMode = PaletteMode::Natural;
+    SymmetryMode symmetryMode = SymmetryMode::Off;
+    SpriteMode spriteMode = SpriteMode::Off;
+    int spriteStyle = 0; // 0..7 procedural sprites or 8+ custom PNGs from sprites/
+
+    int targetMonitorIndex = -1;
 };
 
 struct RuntimeStats {
@@ -125,6 +162,7 @@ struct RuntimeStats {
     std::string currentSceneCategory;
     bool mashupEnabled = false;
     std::string layerSceneName;
+    std::string nowPlaying;
     float bpm = 120.0f;
     float bass = 0.0f;
     float mid = 0.0f;

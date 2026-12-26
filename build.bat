@@ -35,10 +35,12 @@ cl.exe /nologo /std:c++20 /O2 /Oi /Ot /GL /arch:AVX2 /fp:fast /EHsc /W3 ^
     src\renderer.cpp ^
     src\milk_engine.cpp ^
     src\shadertoy_compat.cpp ^
+    src\sprite_engine.cpp ^
+    src\media_info.cpp ^
     src\control_deck.cpp ^
     /link /LTCG /SUBSYSTEM:WINDOWS /ENTRY:wWinMainCRTStartup ^
     d3d11.lib dxgi.lib d3dcompiler.lib ole32.lib avrt.lib dwmapi.lib ^
-    user32.lib gdi32.lib comctl32.lib shell32.lib uxtheme.lib
+    windowscodecs.lib user32.lib gdi32.lib comctl32.lib shell32.lib uxtheme.lib
 
 if errorlevel 1 (
     echo [ERROR] Build failed.

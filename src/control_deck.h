@@ -11,9 +11,11 @@ struct ControlCallbacks {
     std::function<void()> onPrevScene;
     std::function<void()> onNextScene;
     std::function<void()> onRandomScene;
+    std::function<void()> onRandomMashup;
     std::function<void()> onReloadShaders;
     std::function<void(int)> onSelectMonitor;
     std::function<void()> onToggleFullscreen;
+    std::function<void()> onSpriteBurst;
     std::function<void()> onShowHelp;
     std::function<void()> onConfigChanged;
 };
@@ -31,6 +33,7 @@ public:
     HWND GetHwnd() const { return hwnd_; }
 
     void PopulateScenes(const std::vector<std::pair<std::string, std::string>>& scenes, int activeIndex, int layerIndex);
+    void PopulateSpriteStyles(const std::vector<std::string>& styleNames, int activeStyle);
     void PopulateMonitors(const std::vector<MonitorInfo>& monitors, int activeIndex);
     void SyncFromConfig(int activeSceneIdx, int layerSceneIdx, int activeMonitorIdx, bool isFullscreen);
     void UpdateTelemetry(const RuntimeStats& stats);
@@ -70,19 +73,28 @@ private:
     HWND comboOverlay_ = nullptr;
     HWND sliderSens_ = nullptr;
     HWND lblSensVal_ = nullptr;
+    HWND sliderCalm_ = nullptr;
+    HWND lblCalmVal_ = nullptr;
 
-    // Plane9-style Dual-Scene Mashup Controls
+    // Plane9 / MilkDrop 3 Mashup Controls
     HWND chkMashup_ = nullptr;
     HWND comboLayerB_ = nullptr;
     HWND comboBlend_ = nullptr;
     HWND sliderMix_ = nullptr;
     HWND lblMixVal_ = nullptr;
 
+    // MilkDrop 3 Live FX & Sprites
+    HWND comboPalette_ = nullptr;
+    HWND comboSymmetry_ = nullptr;
+    HWND comboSpriteMode_ = nullptr;
+    HWND comboSpriteStyle_ = nullptr;
+
     HWND chkAutoCycle_ = nullptr;
     HWND chkLock_ = nullptr;
     HWND chkBeatSwitch_ = nullptr;
     HWND chkOled_ = nullptr;
     HWND chkHud_ = nullptr;
+    HWND chkNowPlaying_ = nullptr;
     HWND chkVsync_ = nullptr;
 
     HWND lblTelemetry_ = nullptr;

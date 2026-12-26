@@ -1,6 +1,7 @@
 #include "common.h"
 #include "audio_engine.h"
 #include "renderer.h"
+#include "media_info.h"
 #include "control_deck.h"
 
 #include <dwmapi.h>
@@ -20,8 +21,10 @@ struct AppState {
     HINSTANCE hInst = nullptr;
     AudioEngine audio;
     Renderer renderer;
+    MediaInfoWatcher media;
     ControlDeck deck;
     AppConfig config;
+    AudioSnapshot latestAudio{};
     std::vector<MonitorInfo> monitors;
     int activeMonitorIdx = 0;
     bool isFullscreen = false;
@@ -62,9 +65,7 @@ BOOL CALLBACK MonitorEnumProc(HMONITOR hMon, HDC, LPRECT, LPARAM data) {
 
     DEVMODEW dm{};
     dm.dmSize = sizeof(dm);
-    if (EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm)) {
-        info.refreshHz = (int)dm.dmDisplayFrequency;
-    }
+    if (EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm)) info.refreshHz = (int)dm.dmDisplayFrequency;
 
     std::wostringstream lbl;
     lbl << L"Display " << (list->size() + 1) << L" (" << info.width << L"x" << info.height
@@ -100,14 +101,20 @@ void SaveConfig(const AppConfig& cfg, const std::wstring& path) {
     out << "scaleMode=" << (int)cfg.scaleMode << "\n"
         << "overlayMode=" << (int)cfg.overlayMode << "\n"
         << "sensitivity=" << cfg.sensitivity << "\n"
+        << "trailCalmness=" << cfg.trailCalmness << "\n"
         << "autoCycle=" << (cfg.autoCycle ? 1 : 0) << "\n"
         << "beatAutoSwitch=" << (cfg.beatAutoSwitch ? 1 : 0) << "\n"
         << "oledDeepBlack=" << (cfg.oledDeepBlack ? 1 : 0) << "\n"
         << "showHud=" << (cfg.showHud ? 1 : 0) << "\n"
+        << "showNowPlaying=" << (cfg.showNowPlaying ? 1 : 0) << "\n"
         << "vsync=" << (cfg.vsync ? 1 : 0) << "\n"
         << "mashupEnabled=" << (cfg.mashupEnabled ? 1 : 0) << "\n"
         << "mashupBlend=" << (int)cfg.mashupBlend << "\n"
-        << "mashupMix=" << cfg.mashupMix << "\n";
+        << "mashupMix=" << cfg.mashupMix << "\n"
+        << "paletteMode=" << (int)cfg.paletteMode << "\n"
+        << "symmetryMode=" << (int)cfg.symmetryMode << "\n"
+        << "spriteMode=" << (int)cfg.spriteMode << "\n"
+        << "spriteStyle=" << cfg.spriteStyle << "\n";
 }
 
 void LoadConfig(AppConfig& cfg, const std::wstring& path) {
@@ -123,14 +130,20 @@ void LoadConfig(AppConfig& cfg, const std::wstring& path) {
             if (k == "scaleMode") cfg.scaleMode = static_cast<ScaleMode>(std::clamp(std::stoi(v), 0, 4));
             else if (k == "overlayMode") cfg.overlayMode = static_cast<OverlayMode>(std::clamp(std::stoi(v), 0, (int)OverlayMode::Count - 1));
             else if (k == "sensitivity") cfg.sensitivity = std::clamp(std::stof(v), 0.25f, 4.0f);
+            else if (k == "trailCalmness") cfg.trailCalmness = std::clamp(std::stof(v), 0.60f, 1.0f);
             else if (k == "autoCycle") cfg.autoCycle = (std::stoi(v) != 0);
             else if (k == "beatAutoSwitch") cfg.beatAutoSwitch = (std::stoi(v) != 0);
             else if (k == "oledDeepBlack") cfg.oledDeepBlack = (std::stoi(v) != 0);
             else if (k == "showHud") cfg.showHud = (std::stoi(v) != 0);
+            else if (k == "showNowPlaying") cfg.showNowPlaying = (std::stoi(v) != 0);
             else if (k == "vsync") cfg.vsync = (std::stoi(v) != 0);
             else if (k == "mashupEnabled") cfg.mashupEnabled = (std::stoi(v) != 0);
             else if (k == "mashupBlend") cfg.mashupBlend = static_cast<BlendMode>(std::clamp(std::stoi(v), 0, (int)BlendMode::Count - 1));
             else if (k == "mashupMix") cfg.mashupMix = std::clamp(std::stof(v), 0.1f, 1.0f);
+            else if (k == "paletteMode") cfg.paletteMode = static_cast<PaletteMode>(std::clamp(std::stoi(v), 0, (int)PaletteMode::Count - 1));
+            else if (k == "symmetryMode") cfg.symmetryMode = static_cast<SymmetryMode>(std::clamp(std::stoi(v), 0, (int)SymmetryMode::Count - 1));
+            else if (k == "spriteMode") cfg.spriteMode = static_cast<SpriteMode>(std::clamp(std::stoi(v), 0, (int)SpriteMode::Count - 1));
+            else if (k == "spriteStyle") cfg.spriteStyle = (std::max)(0, std::stoi(v));
         } catch (...) {}
     }
 }
@@ -138,6 +151,14 @@ void LoadConfig(AppConfig& cfg, const std::wstring& path) {
 void SyncDeckAll(AppState& app) {
     app.deck.SyncFromConfig(app.renderer.GetActiveSceneIndex(), app.renderer.GetLayerSceneIndex(),
                             app.activeMonitorIdx, app.isFullscreen);
+}
+
+void SyncDeckSpriteList(AppState& app) {
+    std::vector<std::string> names;
+    int count = app.renderer.GetSpriteStyleCount();
+    for (int i = 0; i < count; ++i) names.push_back(app.renderer.GetSpriteStyleName(i));
+    app.config.spriteStyle = std::clamp(app.config.spriteStyle, 0, (std::max)(0, count - 1));
+    app.deck.PopulateSpriteStyles(names, app.config.spriteStyle);
 }
 
 void ApplyFullscreenState(AppState& app, bool fullscreen, int monitorIdx) {
@@ -155,7 +176,7 @@ void ApplyFullscreenState(AppState& app, bool fullscreen, int monitorIdx) {
                      mon.rect.left, mon.rect.top, mon.width, mon.height,
                      SWP_FRAMECHANGED | SWP_SHOWWINDOW);
         app.isFullscreen = true;
-        app.lastMouseMoveTick = 0; // Allow fullscreen cursor to auto-hide cleanly
+        app.lastMouseMoveTick = 0;
         app.renderer.FlashHud("4K FULLSCREEN: " + WideToUtf8(mon.label), 3.0f);
     } else {
         SetWindowLongPtrW(app.visHwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
@@ -184,39 +205,43 @@ void SyncDeckSceneList(AppState& app) {
 
 void ShowQuickHelp(AppState& app, HWND parentHwnd) {
     const wchar_t* kHelpText =
-        L"FLUXDROP  —  4K DIRECTX 11 AUDIO VISUALIZER\n"
-        L"=====================================================\n\n"
+        L"FLUXDROP v1.1  —  MILKDROP 3 + PLANE9 + SHADERTOY (4K DX11)\n"
+        L"===========================================================\n\n"
         L"SCENE NAVIGATION\n"
-        L"  Space / Right / Left   Next or previous scene (crossfade)\n"
-        L"  R                      Random scene (respects Control Deck search/filter)\n"
+        L"  Space / Right / Left   Next or previous scene (smooth crossfade)\n"
+        L"  R                      Random scene (respects Deck search/filter)\n"
         L"  L                      Lock / unlock auto-cycling\n"
-        L"  F5                     Reload all .hlsl, .stoy/.glsl, and .milk files\n\n"
-        L"PLANE9 MASHUP (DUAL-SCENE LAYERING)\n"
-        L"  B                      Toggle Layer B Mashup ON / OFF\n"
-        L"  N                      Cycle Layer B scene\n"
-        L"  V                      Cycle Blend Mode (Screen / Additive / Luma Key /\n"
-        L"                         Difference / Beat Pulse)\n\n"
+        L"  F5                     Reload all .hlsl, .stoy, .milk, .milk2 & sprites\n\n"
+        L"MILKDROP 3 LIVE FX, SPRITES & PLANE9 MASHUP\n"
+        L"  K                      Cycle Sprites: Off / Feedback Burn-In / 4K Float\n"
+        L"  J                      Cycle Sprite Style (6 procedural + sprites\\*.png)\n"
+        L"  P                      Cycle Color Palette (Natural / Cyber / Crimson /\n"
+        L"                         Solar Gold / Emerald / Monochrome Silver)\n"
+        L"  Y                      Cycle Live Symmetry (Off / Mirror X / Quad /\n"
+        L"                         6-Fold Kaleidoscope / 8-Fold Kaleidoscope)\n"
+        L"  U                      1-Click Random Double-Preset Mashup!\n"
+        L"  B / N / V              Toggle Layer B / Next Layer B / Blend Mode\n"
+        L"  T                      Flash Now-Playing track toast on TV\n\n"
         L"4K SAMSUNG TV & DISPLAY CONTROLS\n"
         L"  F / Alt+Enter / DblClk Toggle borderless fullscreen\n"
         L"  M                      Throw display between Laptop & 4K TV\n"
         L"  C or Tab               Show / hide Laptop Control Deck\n"
-        L"  O                      Cycle Native-4K Audio Overlay (Off / Scope /\n"
-        L"                         Mirror Spectrum / Beat Reactor Ring)\n"
+        L"  O                      Cycle Native-4K Audio Scope (Off by default)\n"
         L"  I                      Flash burn-in-safe TV HUD (FPS, scene, BPM)\n"
-        L"  0 / 1 / 2 / 3 / 4      Iris Xe Render Scale: Auto DRS / 50% (1080p) /\n"
-        L"                         67% (1440p) / 75% / 100% (Native 4K)\n"
+        L"  0 / 1 / 2 / 3 / 4      Iris Xe Render Scale: Auto DRS / 50% / 67% / 75% / 4K\n"
         L"  + / -                  Adjust audio sensitivity\n"
         L"  F1 or H                Show this Help window\n"
         L"  Esc                    Exit fullscreen (or quit if windowed)\n\n"
-        L"DROP-IN CUSTOM VISUALIZERS (PRESS F5 TO RELOAD)\n"
+        L"DROP-IN CUSTOM FOLDERS (PRESS F5 TO RELOAD)\n"
         L"  scenes\\*.hlsl            Native DirectX 11 HLSL scenes\n"
-        L"  scenes\\shadertoy\\*.stoy  Shadertoy GLSL audio shaders (.stoy / .glsl)\n"
-        L"  presets\\*.milk           Classic MilkDrop / BeatDrop presets (lazy-loaded)\n";
+        L"  scenes\\shadertoy\\*.stoy  Shadertoy GLSL audio shaders\n"
+        L"  presets\\*.milk & .milk2  Classic MilkDrop & MilkDrop 3 double-presets\n"
+        L"  sprites\\*.png / *.jpg    Custom transparent PNG logos & beat sprites!\n";
 
     app.lastMouseMoveTick = GetTickCount64();
     SetCursor(LoadCursorW(nullptr, IDC_ARROW));
     HWND owner = (parentHwnd && IsWindowVisible(parentHwnd)) ? parentHwnd : app.visHwnd;
-    MessageBoxW(owner, kHelpText, L"FluxDrop — Quick Help & Hotkeys (F1)", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
+    MessageBoxW(owner, kHelpText, L"FluxDrop v1.1 — Quick Help & Hotkeys (F1)", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
     app.lastMouseMoveTick = GetTickCount64();
 }
 
@@ -272,6 +297,55 @@ LRESULT CALLBACK VisWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     app.cycleTimer = 0.0f;
                     SyncDeckAll(app);
                     return 0;
+                case 'U':
+                    app.renderer.TriggerRandomMashup(app.config);
+                    app.cycleTimer = 0.0f;
+                    SyncDeckAll(app);
+                    SaveConfig(app.config, app.iniPath);
+                    return 0;
+                case 'K': {
+                    int nextSm = ((int)app.config.spriteMode + 1) % (int)SpriteMode::Count;
+                    app.config.spriteMode = static_cast<SpriteMode>(nextSm);
+                    static const char* kSpNames[] = { "SPRITES: OFF", "SPRITES: FEEDBACK BURN-IN", "SPRITES: CRISP 4K FLOAT" };
+                    if (nextSm > 0) app.renderer.TriggerSpriteBurst(app.config.spriteStyle, app.latestAudio);
+                    app.renderer.FlashHud(kSpNames[nextSm], 2.6f);
+                    SyncDeckAll(app);
+                    SaveConfig(app.config, app.iniPath);
+                    return 0;
+                }
+                case 'J': {
+                    int nStyles = (std::max)(1, app.renderer.GetSpriteStyleCount());
+                    app.config.spriteStyle = (app.config.spriteStyle + 1) % nStyles;
+                    if (app.config.spriteMode == SpriteMode::Off) app.config.spriteMode = SpriteMode::FeedbackBurnIn;
+                    app.renderer.TriggerSpriteBurst(app.config.spriteStyle, app.latestAudio);
+                    app.renderer.FlashHud("SPRITE: " + app.renderer.GetSpriteStyleName(app.config.spriteStyle), 2.6f);
+                    SyncDeckAll(app);
+                    SaveConfig(app.config, app.iniPath);
+                    return 0;
+                }
+                case 'P': {
+                    int nextP = ((int)app.config.paletteMode + 1) % (int)PaletteMode::Count;
+                    app.config.paletteMode = static_cast<PaletteMode>(nextP);
+                    static const char* kPalNames[] = { "PALETTE: NATURAL", "PALETTE: DEEP CYBER", "PALETTE: CRIMSON NOIR", "PALETTE: SOLAR GOLD", "PALETTE: EMERALD VOID", "PALETTE: MONOCHROME SILVER" };
+                    app.renderer.FlashHud(kPalNames[nextP], 2.5f);
+                    SyncDeckAll(app);
+                    SaveConfig(app.config, app.iniPath);
+                    return 0;
+                }
+                case 'Y': {
+                    int nextY = ((int)app.config.symmetryMode + 1) % (int)SymmetryMode::Count;
+                    app.config.symmetryMode = static_cast<SymmetryMode>(nextY);
+                    static const char* kSymNames[] = { "SYMMETRY: OFF", "SYMMETRY: MIRROR X", "SYMMETRY: QUAD MIRROR", "SYMMETRY: 6-FOLD KALEIDO", "SYMMETRY: 8-FOLD KALEIDO" };
+                    app.renderer.FlashHud(kSymNames[nextY], 2.5f);
+                    SyncDeckAll(app);
+                    SaveConfig(app.config, app.iniPath);
+                    return 0;
+                }
+                case 'T': {
+                    std::string trk = app.media.GetCurrentTrack();
+                    app.renderer.FlashHud(trk.empty() ? "NOW PLAYING: SYSTEM AUDIO" : ("NOW: " + trk), 4.0f);
+                    return 0;
+                }
                 case 'B':
                     app.config.mashupEnabled = !app.config.mashupEnabled;
                     app.renderer.FlashHud(app.config.mashupEnabled ? "MASHUP LAYER B: ON" : "MASHUP LAYER B: OFF", 2.6f);
@@ -378,6 +452,7 @@ LRESULT CALLBACK VisWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 case VK_F5:
                     app.renderer.ForceReloadAll();
                     SyncDeckSceneList(app);
+                    SyncDeckSpriteList(app);
                     SyncDeckAll(app);
                     return 0;
                 case VK_ESCAPE:
@@ -405,14 +480,14 @@ int RunSelfVerify(const std::wstring& exeDir) {
     }
 
     std::ostringstream report;
-    report << "=== FLUXDROP SELF-VERIFICATION SUITE ===\n";
+    report << "=== FLUXDROP v1.1 SELF-VERIFICATION SUITE ===\n";
 
     bool allPass = true;
 
     // 1. Audio DSP verification
     {
         AudioEngine dsp;
-        dsp.SetSensitivity(1.2f);
+        dsp.SetSensitivity(1.25f);
         AudioSnapshot snap{};
         const float sr = 48000.0f;
         const int hop = 800;
@@ -444,7 +519,7 @@ int RunSelfVerify(const std::wstring& exeDir) {
         if (!dspOk) allPass = false;
     }
 
-    // 2. Direct3D 11 + Native HLSL + Shadertoy GLSL + MilkDrop .milk + Plane9 Mashup verification
+    // 2. Direct3D 11 + HLSL + Shadertoy + MilkDrop .milk & .milk2 + Sprites + Plane9 Mashup verification
     {
         Renderer r;
         std::string gpuReport;
@@ -509,7 +584,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
     }
 
     app.visHwnd = CreateWindowExW(
-        0, wc.lpszClassName, L"FluxDrop — 4K Audio Visualizer",
+        0, wc.lpszClassName, L"FluxDrop v1.1 — 4K Audio Visualizer",
         WS_OVERLAPPEDWINDOW,
         initX, initY, initW, initH,
         nullptr, nullptr, hInst, nullptr);
@@ -556,9 +631,16 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
         app.cycleTimer = 0.0f;
         SyncDeckAll(app);
     };
+    cbs.onRandomMashup = [&]() {
+        app.renderer.TriggerRandomMashup(app.config);
+        app.cycleTimer = 0.0f;
+        SyncDeckAll(app);
+        SaveConfig(app.config, app.iniPath);
+    };
     cbs.onReloadShaders = [&]() {
         app.renderer.ForceReloadAll();
         SyncDeckSceneList(app);
+        SyncDeckSpriteList(app);
         SyncDeckAll(app);
     };
     cbs.onSelectMonitor = [&](int idx) {
@@ -567,6 +649,10 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
     };
     cbs.onToggleFullscreen = [&]() {
         ApplyFullscreenState(app, !app.isFullscreen, app.activeMonitorIdx);
+    };
+    cbs.onSpriteBurst = [&]() {
+        app.renderer.TriggerSpriteBurst(app.config.spriteStyle, app.latestAudio);
+        SyncDeckAll(app);
     };
     cbs.onShowHelp = [&]() {
         ShowQuickHelp(app, app.deck.GetHwnd());
@@ -578,6 +664,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
 
     app.deck.Create(hInst, app.visHwnd, &app.config, std::move(cbs));
     SyncDeckSceneList(app);
+    SyncDeckSpriteList(app);
     app.deck.PopulateMonitors(app.monitors, hasExternalTv ? tvMonIdx : laptopMonIdx);
 
     if (hasExternalTv) {
@@ -590,7 +677,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
 
     using Clock = std::chrono::steady_clock;
     auto prevTime = Clock::now();
-    AudioSnapshot audioSnap{};
     RuntimeStats stats{};
 
     MSG msg{};
@@ -607,7 +693,13 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
         prevTime = now;
         dt = std::clamp(dt, 0.001f, 0.1f);
 
-        app.audio.UpdateFrame(dt, audioSnap);
+        app.audio.UpdateFrame(dt, app.latestAudio);
+
+        // Auto Now-Playing Track Toast (Spotify, YouTube Music, VLC, foobar2000, MusicBee, Winamp)
+        std::string newTrack;
+        if (app.media.Poll(dt, newTrack) && app.config.showNowPlaying) {
+            app.renderer.FlashHud("NOW: " + newTrack, 4.2f);
+        }
 
         if (!app.config.sceneLocked) {
             if (app.config.autoCycle) {
@@ -620,7 +712,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
             }
             if (app.config.beatAutoSwitch) {
                 app.beatSwitchCooldown += dt;
-                if (app.beatSwitchCooldown >= 14.0f && audioSnap.beatTriggered && audioSnap.bass > 0.9f) {
+                if (app.beatSwitchCooldown >= 14.0f && app.latestAudio.beatTriggered && app.latestAudio.bass > 0.9f) {
                     app.beatSwitchCooldown = 0.0f;
                     app.cycleTimer = 0.0f;
                     app.renderer.RandomScene(app.config.transitionSeconds * 0.75f);
@@ -629,13 +721,13 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
             }
         }
 
-        app.renderer.RenderFrame(dt, audioSnap, app.config, stats);
+        app.renderer.RenderFrame(dt, app.latestAudio, app.config, stats);
+        stats.nowPlaying = app.media.GetCurrentTrack();
 
         app.telemetryTimer += dt;
         if (app.telemetryTimer >= 0.22f) {
             app.telemetryTimer = 0.0f;
             app.deck.UpdateTelemetry(stats);
-            // Smoothly hide cursor over fullscreen TV if mouse stays idle > 2s and Control Deck is closed
             if (app.isFullscreen && !app.deck.IsVisible() &&
                 (GetTickCount64() - app.lastMouseMoveTick > 2000ULL)) {
                 POINT pt{};
