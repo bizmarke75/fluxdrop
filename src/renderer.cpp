@@ -461,8 +461,15 @@ bool Renderer::InitializeHeadlessForVerify(const std::wstring& rootDir, std::str
         return false;
     }
     int bgCount = ReloadBgTextures();
-    rep << "Core Shaders + MilkDrop 3 Live FX + SpriteEngine + BgTextures: PASS ("
-        << sprites_.GetStyleCount() << " sprites, " << bgCount << " textures)\n";
+    bool spOk = sprites_.VerifyFirstCustomSprite();
+    bool bgOk = (bgCount == 0) || EnsureBgTextureLoaded(0);
+    rep << "Core Shaders + MilkDrop 3 Live FX + SpriteEngine + BgTextures: "
+        << ((spOk && bgOk) ? "PASS" : "FAIL")
+        << " (" << sprites_.GetStyleCount() << " sprites, " << bgCount << " textures [lazy])\n";
+    if (!spOk || !bgOk) {
+        outReport = rep.str() + "FAIL: WIC image decode smoke test failed.\n";
+        return false;
+    }
 
     if (!CreateInternalTargets(1280, 720) || !EnsureLayerTargets()) {
         outReport = rep.str() + "FAIL: Could not create 16-bit HDR feedback/layer targets.\n";
@@ -553,6 +560,9 @@ bool Renderer::InitializeHeadlessForVerify(const std::wstring& rootDir, std::str
 void Renderer::Shutdown() {
     if (ctx_) ctx_->ClearState();
     sprites_.Shutdown();
+    loadedBgSrv_.Reset();
+    loadedBgTex_.Reset();
+    loadedBgIdx_ = -1;
     bgTextures_.clear();
     fallbackBlackSrv_.Reset();
     scenes_.clear();
@@ -1064,38 +1074,50 @@ void Renderer::ForceReloadAll() {
     FlashHud("RELOADED " + std::to_string(scenes_.size()) + " SCENES, SPRITES & TEXTURES", 2.8f);
 }
 
-bool Renderer::LoadBgImageWic(const std::wstring& path, BgTextureEntry& outEntry) {
-    if (!device_) return false;
-    HRESULT hrCom = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+bool Renderer::EnsureBgTextureLoaded(int bgIndex) {
+    if (bgIndex < 0 || bgIndex >= (int)bgTextures_.size() || !device_) return false;
+    if (loadedBgIdx_ == bgIndex && loadedBgSrv_) return true;
 
+    loadedBgSrv_.Reset();
+    loadedBgTex_.Reset();
+    loadedBgIdx_ = -1;
+
+    // Safe WIC decode (COM is initialized once at wWinMain startup — never CoUninitialize here!)
     ComPtr<IWICImagingFactory> factory;
-    HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory));
-    if (FAILED(hr)) { if (SUCCEEDED(hrCom)) CoUninitialize(); return false; }
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)))) return false;
 
     ComPtr<IWICBitmapDecoder> decoder;
-    hr = factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder);
-    if (FAILED(hr)) { if (SUCCEEDED(hrCom)) CoUninitialize(); return false; }
+    if (FAILED(factory->CreateDecoderFromFilename(bgTextures_[bgIndex].path.c_str(), nullptr, GENERIC_READ,
+                                                  WICDecodeMetadataCacheOnDemand, &decoder))) return false;
 
     ComPtr<IWICBitmapFrameDecode> frame;
-    hr = decoder->GetFrame(0, &frame);
-    if (FAILED(hr)) { if (SUCCEEDED(hrCom)) CoUninitialize(); return false; }
+    if (FAILED(decoder->GetFrame(0, &frame))) return false;
 
     UINT w = 0, h = 0;
-    frame->GetSize(&w, &h);
-    if (w == 0 || h == 0 || w > 8192 || h > 8192) { if (SUCCEEDED(hrCom)) CoUninitialize(); return false; }
+    if (FAILED(frame->GetSize(&w, &h)) || w == 0 || h == 0) return false;
+
+    // Cap background texture at 2048px max dimension (crisp on 4K TV, tiny VRAM on Iris Xe!)
+    ComPtr<IWICBitmapSource> source = frame;
+    constexpr UINT kMaxBgDim = 2048;
+    if (w > kMaxBgDim || h > kMaxBgDim) {
+        float sc = (float)kMaxBgDim / (float)(std::max)(w, h);
+        UINT nw = (std::max)(1u, (UINT)(w * sc));
+        UINT nh = (std::max)(1u, (UINT)(h * sc));
+        ComPtr<IWICBitmapScaler> scaler;
+        if (SUCCEEDED(factory->CreateBitmapScaler(&scaler)) &&
+            SUCCEEDED(scaler->Initialize(frame.Get(), nw, nh, WICBitmapInterpolationModeFant))) {
+            source = scaler;
+            w = nw; h = nh;
+        }
+    }
 
     ComPtr<IWICFormatConverter> converter;
-    hr = factory->CreateFormatConverter(&converter);
-    if (SUCCEEDED(hr)) {
-        hr = converter->Initialize(frame.Get(), GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone,
-                                   nullptr, 0.0, WICBitmapPaletteTypeCustom);
-    }
-    if (FAILED(hr)) { if (SUCCEEDED(hrCom)) CoUninitialize(); return false; }
+    if (FAILED(factory->CreateFormatConverter(&converter))) return false;
+    if (FAILED(converter->Initialize(source.Get(), GUID_WICPixelFormat32bppRGBA,
+                                     WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) return false;
 
-    std::vector<uint8_t> pixels(w * h * 4);
-    hr = converter->CopyPixels(nullptr, w * 4, (UINT)pixels.size(), pixels.data());
-    if (SUCCEEDED(hrCom)) CoUninitialize();
-    if (FAILED(hr)) return false;
+    std::vector<uint8_t> pixels((size_t)w * (size_t)h * 4);
+    if (FAILED(converter->CopyPixels(nullptr, w * 4, (UINT)pixels.size(), pixels.data()))) return false;
 
     D3D11_TEXTURE2D_DESC td{};
     td.Width = w; td.Height = h; td.MipLevels = 1; td.ArraySize = 1;
@@ -1103,25 +1125,27 @@ bool Renderer::LoadBgImageWic(const std::wstring& path, BgTextureEntry& outEntry
     td.Usage = D3D11_USAGE_IMMUTABLE; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
     D3D11_SUBRESOURCE_DATA init{ pixels.data(), w * 4, 0 };
 
-    if (FAILED(device_->CreateTexture2D(&td, &init, &outEntry.tex))) return false;
-    if (FAILED(device_->CreateShaderResourceView(outEntry.tex.Get(), nullptr, &outEntry.srv))) return false;
+    if (FAILED(device_->CreateTexture2D(&td, &init, &loadedBgTex_))) return false;
+    if (FAILED(device_->CreateShaderResourceView(loadedBgTex_.Get(), nullptr, &loadedBgSrv_))) {
+        loadedBgTex_.Reset();
+        return false;
+    }
 
-    outEntry.path = path;
-    outEntry.width = (int)w;
-    outEntry.height = (int)h;
-    size_t slash = path.find_last_of(L"\\/");
-    std::wstring fn = (slash != std::wstring::npos) ? path.substr(slash + 1) : path;
-    outEntry.name = WideToUtf8(fn);
-    size_t dot = outEntry.name.rfind('.');
-    if (dot != std::string::npos) outEntry.name = outEntry.name.substr(0, dot);
+    loadedBgIdx_ = bgIndex;
+    loadedBgW_ = (int)w;
+    loadedBgH_ = (int)h;
     return true;
 }
 
 int Renderer::ReloadBgTextures() {
+    loadedBgSrv_.Reset();
+    loadedBgTex_.Reset();
+    loadedBgIdx_ = -1;
     bgTextures_.clear();
     if (texturesDir_.empty()) return 0;
 
-    static const wchar_t* kExts[] = { L"\\*.png", L"\\*.jpg", L"\\*.jpeg", L"\\*.bmp" };
+    // Instant filename-only scan (0 bytes VRAM until activated!) — includes .jfif too!
+    static const wchar_t* kExts[] = { L"\\*.png", L"\\*.jpg", L"\\*.jpeg", L"\\*.jfif", L"\\*.bmp" };
     for (const wchar_t* pat : kExts) {
         WIN32_FIND_DATAW ffd{};
         HANDLE hFind = FindFirstFileW((texturesDir_ + pat).c_str(), &ffd);
@@ -1129,13 +1153,18 @@ int Renderer::ReloadBgTextures() {
         do {
             if (!(ffd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
                 BgTextureEntry entry;
-                if (LoadBgImageWic(texturesDir_ + L"\\" + ffd.cFileName, entry)) {
-                    bgTextures_.push_back(std::move(entry));
-                }
+                entry.path = texturesDir_ + L"\\" + ffd.cFileName;
+                entry.name = WideToUtf8(ffd.cFileName);
+                size_t dot = entry.name.rfind('.');
+                if (dot != std::string::npos) entry.name = entry.name.substr(0, dot);
+                bgTextures_.push_back(std::move(entry));
             }
         } while (FindNextFileW(hFind, &ffd));
         FindClose(hFind);
     }
+
+    std::sort(bgTextures_.begin(), bgTextures_.end(),
+              [](const BgTextureEntry& a, const BgTextureEntry& b) { return a.name < b.name; });
     return (int)bgTextures_.size();
 }
 
@@ -1783,8 +1812,12 @@ void Renderer::RenderFrame(float dt, const AudioSnapshot& audio, const AppConfig
 
     bool hasActiveBg = (cfg.bgTexMode != BgTexMode::Off && !bgTextures_.empty());
     int bgIdx = hasActiveBg ? std::clamp(cfg.bgTexIndex, 0, (int)bgTextures_.size() - 1) : -1;
-    float bgAspect = (bgIdx >= 0 && bgTextures_[bgIdx].height > 0)
-        ? ((float)bgTextures_[bgIdx].width / (float)bgTextures_[bgIdx].height)
+    if (bgIdx >= 0 && !EnsureBgTextureLoaded(bgIdx)) {
+        hasActiveBg = false;
+        bgIdx = -1;
+    }
+    float bgAspect = (bgIdx >= 0 && loadedBgH_ > 0)
+        ? ((float)loadedBgW_ / (float)loadedBgH_)
         : 1.0f;
 
     D3D11_MAPPED_SUBRESOURCE mapped{};
@@ -1836,7 +1869,7 @@ void Renderer::RenderFrame(float dt, const AudioSnapshot& audio, const AppConfig
         slotB_.srv[slotB_.current].Get(),
         audioSrv_.Get(),
         mashupActive ? slotLayer_.srv[slotLayer_.current].Get() : slotA_.srv[slotA_.current].Get(),
-        (bgIdx >= 0) ? bgTextures_[bgIdx].srv.Get() : fallbackBlackSrv_.Get()
+        (bgIdx >= 0 && loadedBgSrv_) ? loadedBgSrv_.Get() : fallbackBlackSrv_.Get()
     };
     ctx_->PSSetShaderResources(0, 5, compSrvs);
     ID3D11SamplerState* samps[1] = { samplerClamp_.Get() };

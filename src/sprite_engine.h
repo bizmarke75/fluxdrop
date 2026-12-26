@@ -8,13 +8,9 @@ namespace flux {
 
 using Microsoft::WRL::ComPtr;
 
-struct CustomSpriteTex {
+struct CustomSpriteEntry {
     std::wstring path;
     std::string name;
-    ComPtr<ID3D11Texture2D> tex;
-    ComPtr<ID3D11ShaderResourceView> srv;
-    int width = 0;
-    int height = 0;
 };
 
 class SpriteEngine {
@@ -28,10 +24,9 @@ public:
 
     int GetStyleCount() const { return 6 + (int)customSprites_.size(); }
     std::string GetStyleName(int styleIndex) const;
+    bool VerifyFirstCustomSprite();
 
-    // Trigger a manual MilkDrop 3 beat-burst sprite spawn (hotkey J or beat drop)
     void TriggerBurst(int styleIndex, const AudioSnapshot& audio);
-
     void Update(float dt, const AudioSnapshot& audio, const AppConfig& cfg);
     void Render(ID3D11DeviceContext* ctx, ID3D11VertexShader* fullscreenVs,
                 ID3D11SamplerState* linearClamp, int targetW, int targetH,
@@ -51,19 +46,19 @@ private:
         float age = 0.0f;
         float life = 2.6f;
         float hue = 0.55f;
-        int style = 0; // 0..5 procedural, 6+ custom PNG
+        int style = 0;
     };
 
     struct alignas(16) SpriteCB {
-        float uRes[4];           // w, h, aspect, time
-        float uAudio[4];         // bass, mid, treb, beat
-        float uCountMode[4];     // x=count, y=useCustomTex(0/1), z=intensity, w=0
-        float uPosSize[kMaxSprites][4];  // x, y, size, angle
-        float uColorInfo[kMaxSprites][4]; // r, g, b, alpha
-        float uKindInfo[kMaxSprites][4];  // x=procKind(0..5), y=ageNorm, z=0, w=0
+        float uRes[4];
+        float uAudio[4];
+        float uCountMode[4];
+        float uPosSize[kMaxSprites][4];
+        float uColorInfo[kMaxSprites][4];
+        float uKindInfo[kMaxSprites][4];
     };
 
-    bool LoadImageWic(const std::wstring& path, CustomSpriteTex& outTex);
+    bool EnsureCustomSpriteLoaded(int customIndex);
     void SpawnOne(int styleIndex, const AudioSnapshot& audio, bool centerBurst);
 
     ID3D11Device* device_ = nullptr;
@@ -74,7 +69,12 @@ private:
     ComPtr<ID3D11BlendState> additiveBlend_;
     ComPtr<ID3D11ShaderResourceView> fallbackWhiteSrv_;
 
-    std::vector<CustomSpriteTex> customSprites_;
+    // Lazy metadata list + only 1 active custom sprite texture in VRAM at a time!
+    std::vector<CustomSpriteEntry> customSprites_;
+    int loadedCustomIdx_ = -1;
+    ComPtr<ID3D11Texture2D> loadedCustomTex_;
+    ComPtr<ID3D11ShaderResourceView> loadedCustomSrv_;
+
     std::array<ActiveSprite, kMaxSprites> pool_{};
     float time_ = 0.0f;
     float spawnCooldown_ = 0.0f;

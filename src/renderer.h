@@ -95,10 +95,6 @@ private:
     struct BgTextureEntry {
         std::wstring path;
         std::string name;
-        ComPtr<ID3D11Texture2D> tex;
-        ComPtr<ID3D11ShaderResourceView> srv;
-        int width = 1;
-        int height = 1;
     };
 
     struct alignas(16) HudCB {
@@ -149,7 +145,7 @@ private:
     void DrawHudTextToBuffer(const std::string& line1, const std::string& line2, float bass, float mid, float treb, float beat);
     void BuildHelpOverlayTexture();
     void RenderHelpOverlay();
-    bool LoadBgImageWic(const std::wstring& path, BgTextureEntry& outEntry);
+    bool EnsureBgTextureLoaded(int bgIndex);
 
     ComPtr<ID3D11Device> device_;
     ComPtr<ID3D11DeviceContext> ctx_;
@@ -193,6 +189,11 @@ private:
 
     SpriteEngine sprites_;
     std::vector<BgTextureEntry> bgTextures_;
+    int loadedBgIdx_ = -1;
+    ComPtr<ID3D11Texture2D> loadedBgTex_;
+    ComPtr<ID3D11ShaderResourceView> loadedBgSrv_;
+    int loadedBgW_ = 1;
+    int loadedBgH_ = 1;
     ComPtr<ID3D11ShaderResourceView> fallbackBlackSrv_;
 
     std::wstring rootDir_;

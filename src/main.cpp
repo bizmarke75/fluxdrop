@@ -555,10 +555,13 @@ int RunSelfVerify(const std::wstring& exeDir) {
 
 int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    HRESULT hrComMain = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
     std::wstring exeDir = GetExeDirectory();
     if (cmdLine && std::wstring(cmdLine).find(L"--verify") != std::wstring::npos) {
-        return RunSelfVerify(exeDir);
+        int rc = RunSelfVerify(exeDir);
+        if (SUCCEEDED(hrComMain)) CoUninitialize();
+        return rc;
     }
 
     SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
@@ -758,5 +761,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR cmdLine, int) {
     app.renderer.Shutdown();
     SetThreadExecutionState(ES_CONTINUOUS);
     gApp = nullptr;
+    if (SUCCEEDED(hrComMain)) CoUninitialize();
     return 0;
 }
