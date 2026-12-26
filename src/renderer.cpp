@@ -493,6 +493,9 @@ void Renderer::Shutdown() {
     slotB_.Reset();
     hudSrv_.Reset();
     hudTex_.Reset();
+    helpSrv_.Reset();
+    helpTex_.Reset();
+    helpTexBuilt_ = false;
     audioSrv_.Reset();
     audioTex_.Reset();
     milkCb_.Reset();
@@ -1089,6 +1092,169 @@ void Renderer::FlashHud(const std::string& message, float seconds) {
     hudTimer_ = (std::max)(hudTimer_, seconds);
 }
 
+void Renderer::ToggleHelpOverlay() {
+    helpOverlayVisible_ = !helpOverlayVisible_;
+}
+
+void Renderer::SetHelpOverlayVisible(bool visible) {
+    helpOverlayVisible_ = visible;
+}
+
+void Renderer::BuildHelpOverlayTexture() {
+    if (helpTexBuilt_ || !device_) return;
+
+    std::vector<uint32_t> px(kHelpW * kHelpH, 0);
+    const uint32_t bg      = PackRGBA(8, 12, 20, 218);
+    const uint32_t hdrBg   = PackRGBA(14, 26, 44, 235);
+    const uint32_t border  = PackRGBA(56, 212, 255, 225);
+    const uint32_t divCol  = PackRGBA(56, 212, 255, 75);
+    const uint32_t cTitle  = PackRGBA(245, 252, 255, 255);
+    const uint32_t cSect   = PackRGBA(56, 212, 255, 255);
+    const uint32_t cKey    = PackRGBA(255, 198, 72, 255);
+    const uint32_t cDesc   = PackRGBA(215, 230, 245, 255);
+    const uint32_t cMuted  = PackRGBA(135, 175, 210, 255);
+
+    for (int y = 0; y < kHelpH; ++y) {
+        for (int x = 0; x < kHelpW; ++x) {
+            bool edge = (x < 2 || x >= kHelpW - 2 || y < 2 || y >= kHelpH - 2);
+            if (edge) px[y * kHelpW + x] = border;
+            else if (y < 38) px[y * kHelpW + x] = hdrBg;
+            else if (y == 38 || y == kHelpH - 28) px[y * kHelpW + x] = divCol;
+            else if (x == kHelpW / 2 && y > 48 && y < kHelpH - 36) px[y * kHelpW + x] = divCol;
+            else px[y * kHelpW + x] = bg;
+        }
+    }
+
+    auto drawStr = [&](const std::string& text, int startX, int startY, int scale, uint32_t color) {
+        int cx = startX;
+        for (char ch : text) {
+            if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
+            if (ch < 32 || ch > 95) ch = ' ';
+            const uint8_t* glyph = kFont5x7[ch - 32];
+            for (int col = 0; col < 5; ++col) {
+                uint8_t bits = glyph[col];
+                for (int row = 0; row < 7; ++row) {
+                    if (bits & (1 << row)) {
+                        for (int sy = 0; sy < scale; ++sy) {
+                            for (int sx = 0; sx < scale; ++sx) {
+                                int x = cx + col * scale + sx;
+                                int y = startY + row * scale + sy;
+                                if (x >= 0 && x < kHelpW && y >= 0 && y < kHelpH) {
+                                    px[y * kHelpW + x] = color;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            cx += 6 * scale;
+            if (cx > kHelpW - 10) break;
+        }
+    };
+
+    auto drawRow = [&](int colX, int& y, const char* key, const char* desc) {
+        drawStr(key, colX, y, 1, cKey);
+        drawStr(desc, colX + 86, y, 1, cDesc);
+        y += 15;
+    };
+
+    // Header
+    drawStr("FLUXDROP v1.1  //  ON-SCREEN CONTROLS", 18, 12, 2, cTitle);
+    drawStr("PRESS F1, H, OR ESC TO CLOSE", kHelpW - 184, 16, 1, cSect);
+
+    // Left Column
+    int lx = 18, ly = 50;
+    drawStr("[ SCENE NAVIGATION ]", lx, ly, 1, cSect); ly += 16;
+    drawRow(lx, ly, "SPACE / ->", "NEXT SCENE (SMOOTH CROSSFADE)");
+    drawRow(lx, ly, "LEFT ARROW", "PREVIOUS SCENE");
+    drawRow(lx, ly, "R",          "RANDOM SCENE (RESPECTS SEARCH)");
+    drawRow(lx, ly, "L",          "LOCK / UNLOCK AUTO-CYCLING");
+    drawRow(lx, ly, "F5",         "RELOAD ALL SCENES, MILK & SPRITES");
+    ly += 10;
+
+    drawStr("[ MILKDROP 3 SPRITES & LIVE FX ]", lx, ly, 1, cSect); ly += 16;
+    drawRow(lx, ly, "K",          "SPRITES: OFF / BURN-IN / 4K FLOAT");
+    drawRow(lx, ly, "J",          "CYCLE SPRITE STYLE + BEAT BURST");
+    drawRow(lx, ly, "P",          "CYCLE COLOR PALETTE (6 MOODS)");
+    drawRow(lx, ly, "Y",          "SYMMETRY: MIRROR / QUAD / KALEIDO");
+    drawRow(lx, ly, "U",          "1-CLICK RANDOM DOUBLE MASHUP");
+    drawRow(lx, ly, "B / N / V",  "LAYER B ON-OFF / NEXT / BLEND");
+    drawRow(lx, ly, "T",          "FLASH NOW-PLAYING TRACK TOAST");
+
+    // Right Column
+    int rx = kHelpW / 2 + 16, ry = 50;
+    drawStr("[ 4K SAMSUNG TV & DISPLAY ]", rx, ry, 1, cSect); ry += 16;
+    drawRow(rx, ry, "F / DBLCLK", "TOGGLE BORDERLESS FULLSCREEN");
+    drawRow(rx, ry, "M",          "THROW LAPTOP <-> 4K SAMSUNG TV");
+    drawRow(rx, ry, "C / TAB",    "TOGGLE LAPTOP CONTROL DECK");
+    drawRow(rx, ry, "O",          "CYCLE NATIVE-4K AUDIO SCOPE");
+    drawRow(rx, ry, "I",          "FLASH TV HUD (FPS / RES / BPM)");
+    drawRow(rx, ry, "0 / 1-4",    "SCALE: AUTO DRS / 50-100% 4K");
+    drawRow(rx, ry, "+ / -",      "ADJUST AUDIO SENSITIVITY");
+    drawRow(rx, ry, "F1 / H",     "TOGGLE THIS ON-SCREEN HELP");
+    drawRow(rx, ry, "ESC",        "CLOSE HELP / EXIT FULLSCREEN");
+    ry += 10;
+
+    drawStr("[ DROP-IN FOLDERS (PRESS F5) ]", rx, ry, 1, cSect); ry += 16;
+    drawRow(rx, ry, "SCENES\\",   "NATIVE DX11 HLSL (.HLSL)");
+    drawRow(rx, ry, "SHADERTOY\\", "GLSL SHADERS (.STOY / .GLSL)");
+    drawRow(rx, ry, "PRESETS\\",  "MILKDROP (.MILK & .MILK2)");
+    drawRow(rx, ry, "SPRITES\\",  "CUSTOM PORTRAITS / LOGOS (.PNG/.JPG)");
+
+    // Footer tip
+    drawStr("TIP: DROP ANY PORTRAIT OR LOGO PNG/JPG INTO SPRITES\\ AND PRESS K + J FOR MILKDROP 3 TRAILS!", 18, kHelpH - 18, 1, cMuted);
+
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = kHelpW; td.Height = kHelpH; td.MipLevels = 1; td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM; td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_IMMUTABLE; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA init{ px.data(), kHelpW * 4, 0 };
+
+    if (SUCCEEDED(device_->CreateTexture2D(&td, &init, &helpTex_)) &&
+        SUCCEEDED(device_->CreateShaderResourceView(helpTex_.Get(), nullptr, &helpSrv_))) {
+        helpTexBuilt_ = true;
+    }
+}
+
+void Renderer::RenderHelpOverlay() {
+    if (!helpOverlayVisible_) return;
+    if (!helpTexBuilt_) BuildHelpOverlayTexture();
+    if (!helpSrv_) return;
+
+    // Fit cleanly on both 1366x768 laptop AND scale nicely for 3840x2160 4K TV!
+    float targetScale = (outHeight_ >= 1800) ? 2.4f : (outHeight_ >= 1000 ? 1.35f : 1.0f);
+    float maxScaleX = ((float)outWidth_ * 0.90f) / (float)kHelpW;
+    float maxScaleY = ((float)outHeight_ * 0.88f) / (float)kHelpH;
+    float s = (std::min)(targetScale, (std::min)(maxScaleX, maxScaleY));
+
+    float wUV = ((float)kHelpW * s) / (float)outWidth_;
+    float hUV = ((float)kHelpH * s) / (float)outHeight_;
+    float leftUV = 0.5f - wUV * 0.5f;
+    float topUV  = 0.5f - hUV * 0.5f;
+
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if (SUCCEEDED(ctx_->Map(hudCb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+        auto* cb = static_cast<HudCB*>(mapped.pData);
+        cb->uRect[0] = leftUV; cb->uRect[1] = topUV;
+        cb->uRect[2] = wUV;    cb->uRect[3] = hUV;
+        cb->uColor[0] = 1.0f;  cb->uColor[1] = 1.0f; cb->uColor[2] = 1.0f; cb->uColor[3] = 0.96f;
+        ctx_->Unmap(hudCb_.Get(), 0);
+    }
+
+    const float blendFactor[4] = {0, 0, 0, 0};
+    ctx_->OMSetBlendState(alphaBlend_.Get(), blendFactor, 0xFFFFFFFF);
+    ctx_->VSSetShader(fullscreenVs_.Get(), nullptr, 0);
+    ctx_->PSSetShader(hudPs_.Get(), nullptr, 0);
+    ID3D11Buffer* cbs[1] = { hudCb_.Get() };
+    ctx_->PSSetConstantBuffers(0, 1, cbs);
+    ID3D11ShaderResourceView* srv[1] = { helpSrv_.Get() };
+    ctx_->PSSetShaderResources(0, 1, srv);
+    ID3D11SamplerState* samp[1] = { samplerClamp_.Get() };
+    ctx_->PSSetSamplers(0, 1, samp);
+    ctx_->Draw(3, 0);
+    ctx_->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+}
+
 void Renderer::Resize(int width, int height) {
     if (!swapChain_ || width < 64 || height < 64) return;
     if (width == outWidth_ && height == outHeight_) return;
@@ -1544,6 +1710,11 @@ void Renderer::RenderFrame(float dt, const AudioSnapshot& audio, const AppConfig
     }
     if (hudAlpha > 0.01f) {
         RenderHud(outStats, cfg, hudAlpha);
+    }
+
+    // MilkDrop / BeatDrop style On-Screen Help Overlay (toggled by F1 / H / ? Help)
+    if (helpOverlayVisible_) {
+        RenderHelpOverlay();
     }
 
     UINT syncInterval = cfg.vsync ? 1 : 0;

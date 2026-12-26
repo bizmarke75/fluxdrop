@@ -203,46 +203,9 @@ void SyncDeckSceneList(AppState& app) {
     app.deck.PopulateScenes(items, app.renderer.GetActiveSceneIndex(), app.renderer.GetLayerSceneIndex());
 }
 
-void ShowQuickHelp(AppState& app, HWND parentHwnd) {
-    const wchar_t* kHelpText =
-        L"FLUXDROP v1.1  —  MILKDROP 3 + PLANE9 + SHADERTOY (4K DX11)\n"
-        L"===========================================================\n\n"
-        L"SCENE NAVIGATION\n"
-        L"  Space / Right / Left   Next or previous scene (smooth crossfade)\n"
-        L"  R                      Random scene (respects Deck search/filter)\n"
-        L"  L                      Lock / unlock auto-cycling\n"
-        L"  F5                     Reload all .hlsl, .stoy, .milk, .milk2 & sprites\n\n"
-        L"MILKDROP 3 LIVE FX, SPRITES & PLANE9 MASHUP\n"
-        L"  K                      Cycle Sprites: Off / Feedback Burn-In / 4K Float\n"
-        L"  J                      Cycle Sprite Style (6 procedural + sprites\\*.png)\n"
-        L"  P                      Cycle Color Palette (Natural / Cyber / Crimson /\n"
-        L"                         Solar Gold / Emerald / Monochrome Silver)\n"
-        L"  Y                      Cycle Live Symmetry (Off / Mirror X / Quad /\n"
-        L"                         6-Fold Kaleidoscope / 8-Fold Kaleidoscope)\n"
-        L"  U                      1-Click Random Double-Preset Mashup!\n"
-        L"  B / N / V              Toggle Layer B / Next Layer B / Blend Mode\n"
-        L"  T                      Flash Now-Playing track toast on TV\n\n"
-        L"4K SAMSUNG TV & DISPLAY CONTROLS\n"
-        L"  F / Alt+Enter / DblClk Toggle borderless fullscreen\n"
-        L"  M                      Throw display between Laptop & 4K TV\n"
-        L"  C or Tab               Show / hide Laptop Control Deck\n"
-        L"  O                      Cycle Native-4K Audio Scope (Off by default)\n"
-        L"  I                      Flash burn-in-safe TV HUD (FPS, scene, BPM)\n"
-        L"  0 / 1 / 2 / 3 / 4      Iris Xe Render Scale: Auto DRS / 50% / 67% / 75% / 4K\n"
-        L"  + / -                  Adjust audio sensitivity\n"
-        L"  F1 or H                Show this Help window\n"
-        L"  Esc                    Exit fullscreen (or quit if windowed)\n\n"
-        L"DROP-IN CUSTOM FOLDERS (PRESS F5 TO RELOAD)\n"
-        L"  scenes\\*.hlsl            Native DirectX 11 HLSL scenes\n"
-        L"  scenes\\shadertoy\\*.stoy  Shadertoy GLSL audio shaders\n"
-        L"  presets\\*.milk & .milk2  Classic MilkDrop & MilkDrop 3 double-presets\n"
-        L"  sprites\\*.png / *.jpg    Custom transparent PNG logos & beat sprites!\n";
-
-    app.lastMouseMoveTick = GetTickCount64();
-    SetCursor(LoadCursorW(nullptr, IDC_ARROW));
-    HWND owner = (parentHwnd && IsWindowVisible(parentHwnd)) ? parentHwnd : app.visHwnd;
-    MessageBoxW(owner, kHelpText, L"FluxDrop v1.1 — Quick Help & Hotkeys (F1)", MB_OK | MB_ICONINFORMATION | MB_TOPMOST);
-    app.lastMouseMoveTick = GetTickCount64();
+void ShowQuickHelp(AppState& app, HWND) {
+    // MilkDrop / BeatDrop style: toggle translucent on-screen Help directly inside the 4K visualizer!
+    app.renderer.ToggleHelpOverlay();
 }
 
 LRESULT CALLBACK VisWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -456,8 +419,14 @@ LRESULT CALLBACK VisWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     SyncDeckAll(app);
                     return 0;
                 case VK_ESCAPE:
-                    if (app.isFullscreen) ApplyFullscreenState(app, false, app.activeMonitorIdx);
-                    else { app.running = false; PostQuitMessage(0); }
+                    if (app.renderer.IsHelpOverlayVisible()) {
+                        app.renderer.SetHelpOverlayVisible(false);
+                    } else if (app.isFullscreen) {
+                        ApplyFullscreenState(app, false, app.activeMonitorIdx);
+                    } else {
+                        app.running = false;
+                        PostQuitMessage(0);
+                    }
                     return 0;
             }
             break;

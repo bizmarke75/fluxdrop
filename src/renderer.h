@@ -60,6 +60,9 @@ public:
     void TriggerSpriteBurst(int styleIndex, const AudioSnapshot& audio) { sprites_.TriggerBurst(styleIndex, audio); }
 
     void FlashHud(const std::string& message = "", float seconds = 3.2f);
+    void ToggleHelpOverlay();
+    void SetHelpOverlayVisible(bool visible);
+    bool IsHelpOverlayVisible() const { return helpOverlayVisible_; }
     std::string GetAdapterName() const { return adapterName_; }
     std::string GetLastShaderError() const { return lastShaderError_; }
 
@@ -129,6 +132,8 @@ private:
                          float trailCalmness, const AudioSnapshot& audio, MilkPreset* overrideMilk = nullptr);
     void RenderHud(const RuntimeStats& stats, const AppConfig& cfg, float alpha);
     void DrawHudTextToBuffer(const std::string& line1, const std::string& line2, float bass, float mid, float treb, float beat);
+    void BuildHelpOverlayTexture();
+    void RenderHelpOverlay();
 
     ComPtr<ID3D11Device> device_;
     ComPtr<ID3D11DeviceContext> ctx_;
@@ -157,6 +162,14 @@ private:
     ComPtr<ID3D11Texture2D> hudTex_;
     ComPtr<ID3D11ShaderResourceView> hudSrv_;
     std::vector<uint32_t> hudPixels_;
+
+    // MilkDrop / BeatDrop style translucent on-screen Help Overlay (F1 / H)
+    static constexpr int kHelpW = 760;
+    static constexpr int kHelpH = 408;
+    ComPtr<ID3D11Texture2D> helpTex_;
+    ComPtr<ID3D11ShaderResourceView> helpSrv_;
+    bool helpOverlayVisible_ = false;
+    bool helpTexBuilt_ = false;
 
     PingPong slotA_;
     PingPong slotB_;
